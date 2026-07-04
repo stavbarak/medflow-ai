@@ -231,6 +231,21 @@ h2 {
   overflow-x: auto;
 }
 
+.shift-grid select {
+  width: 100%;
+  min-width: 5.5rem;
+  padding: 0.35rem 0.4rem;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  font: inherit;
+}
+
+.shift-grid td,
+.shift-grid th {
+  vertical-align: middle;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;

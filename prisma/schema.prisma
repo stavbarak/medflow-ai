@@ -12,6 +12,13 @@ enum Gender {
   female
 }
 
+enum ShiftKind {
+  morning
+  afternoon
+  evening
+  night
+}
+
 /// Family roster: one row per person (WhatsApp + optional web login).
 model FamilyMember {
   id          String   @id @default(uuid())
@@ -20,7 +27,8 @@ model FamilyMember {
   gender      Gender
   createdAt   DateTime @default(now())
 
-  user User?
+  user   User?
+  shifts Shift[]
 }
 
 /// App login linked 1:1 to a family member (same phone, no duplicate profile fields).
@@ -111,14 +119,29 @@ model ConversationTurn {
   @@index([senderWaId, createdAt])
 }
 
-/// A one-shot follow-up the bot is waiting on (cancel confirmation, or the hour
-/// of an appointment created without a time). One per sender.
+/// A one-shot follow-up the bot is waiting on (cancel confirmation, the hour
+/// of an appointment created without a time, or a missing shift block). One per sender.
 model PendingAction {
   id            String   @id @default(uuid())
   senderWaId    String   @unique
-  kind          String // 'cancel' | 'awaitTime'
-  appointmentId String
+  kind          String // 'cancel' | 'awaitTime' | 'awaitShiftBlock'
+  appointmentId String?
   summary       String   @default("")
   expiresAt     DateTime
   createdAt     DateTime @default(now())
+}
+
+/// One visitor per calendar day + block (בוקר / צהריים / ערב / לילה).
+model Shift {
+  id                    String       @id @default(uuid())
+  date                  DateTime
+  shift                 ShiftKind
+  visitorFamilyMemberId String
+  visitor               FamilyMember @relation(fields: [visitorFamilyMemberId], references: [id])
+  notes                 String       @default("")
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
+
+  @@unique([date, shift])
+  @@index([date])
 }

@@ -1,10 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { formatAppointmentWhenHebrew, jerusalemCalendarDayRange } from '../common/utils/appointment-datetime';
 import { formatAppointmentTransportHebrew } from '../common/utils/appointment-transport';
+import { shiftKindHebrew } from '../common/utils/shift-kind';
+import { personaNameFromLabel } from '../common/utils/family-persona';
 import { type PatientReplyOptions } from '../common/utils/patient-address';
 import { PrismaService } from '../prisma/prisma.service';
 import { AiService } from '../ai/ai.service';
 import { FamilyPersonaService } from '../phone-allowlist/family-persona.service';
+import { ShiftsService } from '../shifts/shifts.service';
 import { stripWakeWord } from '../common/utils/wake-word';
 import {
   transportUserDisplay,
@@ -26,6 +29,7 @@ export class QueryService {
     private readonly prisma: PrismaService,
     private readonly ai: AiService,
     private readonly familyPersonas: FamilyPersonaService,
+    private readonly shifts: ShiftsService,
   ) {}
 
   private static readonly factsInclude = {
@@ -140,6 +144,8 @@ export class QueryService {
   async buildQnAFactsPayload(question: string) {
     const now = new Date();
     const pastFrom = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000);
+    const shiftFrom = this.shifts.calendarDayStart(now);
+    const shiftTo = this.shifts.defaultRangeEnd(shiftFrom);
 
     const keyword = extractTreatmentKeyword(question);
 
@@ -157,14 +163,35 @@ export class QueryService {
     const keywordStatsPromise = keyword
       ? this.loadKeywordStats(keyword, now)
       : Promise.resolve(null);
+    const shiftsPromise = this.prisma.shift.findMany({
+      where: { date: { gte: shiftFrom, lt: shiftTo } },
+      orderBy: [{ date: 'asc' }, { shift: 'asc' }],
+      include: {
+        visitor: { select: { displayName: true } },
+      },
+    });
 
-    const [upcoming, recentPast, keywordStats, usefulContacts] =
+    const [upcoming, recentPast, keywordStats, usefulContacts, shiftRows] =
       await Promise.all([
         upcomingPromise,
         recentPastPromise,
         keywordStatsPromise,
         this.loadUsefulContacts(),
+        shiftsPromise,
       ]);
+
+    const shifts = shiftRows.map((s) => ({
+      date: s.date.toISOString(),
+      shift: s.shift,
+      shiftHebrew: shiftKindHebrew(s.shift),
+      visitor:
+        personaNameFromLabel(s.visitor.displayName) ?? s.visitor.displayName,
+      notes: s.notes,
+    }));
+
+    const includeShifts =
+      shifts.length > 0 ||
+      /משמר|ביקור|אצל|ליד|מי\s+/.test(question);
 
     const stats = keywordStats
       ? {
@@ -183,11 +210,14 @@ export class QueryService {
         recentPastLimit: 200,
         upcomingCount: upcoming.length,
         recentPastCount: recentPast.length,
+        shiftDays: 14,
+        shiftCount: shifts.length,
       },
       stats,
       upcomingAppointments: upcoming.map((a) => this.toFactRow(a)),
       recentPastAppointments: recentPast.map((a) => this.toFactRow(a)),
       usefulContacts,
+      ...(includeShifts ? { shifts } : {}),
     };
   }
 

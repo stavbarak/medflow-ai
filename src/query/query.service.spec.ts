@@ -3,6 +3,7 @@ import { QueryService } from './query.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AiService } from '../ai/ai.service';
 import { FamilyPersonaService } from '../phone-allowlist/family-persona.service';
+import { ShiftsService } from '../shifts/shifts.service';
 
 type FindMany = PrismaService['appointment']['findMany'];
 type FindManyArgs = Parameters<FindMany>[0];
@@ -23,6 +24,14 @@ describe('QueryService (Stage 3)', () => {
     usefulContact: {
       findMany: jest.fn().mockResolvedValue([]),
     },
+    shift: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
+  };
+
+  const shiftsMock = {
+    calendarDayStart: (d: Date) => d,
+    defaultRangeEnd: (d: Date) => new Date(d.getTime() + 14 * 86400000),
   };
 
   const aiMock = {
@@ -42,6 +51,7 @@ describe('QueryService (Stage 3)', () => {
         { provide: PrismaService, useValue: prismaMock },
         { provide: AiService, useValue: aiMock },
         { provide: FamilyPersonaService, useValue: familyPersonasMock },
+        { provide: ShiftsService, useValue: shiftsMock },
       ],
     }).compile();
 

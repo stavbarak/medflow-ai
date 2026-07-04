@@ -35,7 +35,6 @@ import {
   classifyWakePayload,
   looksLikeNewAppointment,
 } from './whatsapp-wake-intent';
-import { containsWakeWord, stripWakeWord } from '../common/utils/wake-word';
 
 import {
   extractGroupWebhookEvents,
@@ -52,8 +51,23 @@ import { personaNameFromLabel } from '../common/utils/family-persona';
 import { isAffirmation, isDecline } from '../common/utils/affirmation';
 import { parseContactSave } from '../common/utils/contact-save';
 import { ContactsService } from '../contacts/contacts.service';
+import { containsWakeWord, stripWakeWord } from '../common/utils/wake-word';
+import {
+  containsShiftKeyword,
+  isShiftListKeyword,
+  isShiftWriteKeyword,
+  stripShiftListKeyword,
+  stripShiftWriteKeyword,
+} from '../common/utils/shift-keyword';
+import {
+  parseShiftKindFromText,
+  shiftKindHebrew,
+} from '../common/utils/shift-kind';
+import type { ShiftAssignmentFields } from '../ai/shift-assignment';
+import { ShiftsService } from '../shifts/shifts.service';
 import {
   ConversationService,
+  type AwaitShiftBlockSummary,
   type ConversationTurnDto,
   type PendingActionDto,
 } from '../conversation/conversation.service';
@@ -76,6 +90,7 @@ export class WhatsappService {
     private readonly familyPersonas: FamilyPersonaService,
     private readonly conversation: ConversationService,
     private readonly contacts: ContactsService,
+    private readonly shifts: ShiftsService,
   ) {}
 
   verifyWebhook(
@@ -143,8 +158,13 @@ export class WhatsappService {
     }
 
     const hadWakeWord = containsWakeWord(text);
-    // In group chats the bot must be called by name; in 1:1 DMs every message is for it.
-    if (message.replyTo.type === 'group' && !hadWakeWord) {
+    const hadShiftKeyword = containsShiftKeyword(text);
+    // In group chats the bot must be called by name or shift keyword; in 1:1 DMs every message is for it.
+    if (
+      message.replyTo.type === 'group' &&
+      !hadWakeWord &&
+      !hadShiftKeyword
+    ) {
       return;
     }
 
@@ -251,6 +271,14 @@ export class WhatsappService {
     if (pending.kind === 'awaitTime') {
       return this.handleAwaitTimeReply(pending, text, replyOpts, senderWaId);
     }
+    if (pending.kind === 'awaitShiftBlock') {
+      return this.handleAwaitShiftBlockReply(
+        pending,
+        text,
+        replyOpts,
+        senderWaId,
+      );
+    }
     return null;
   }
 
@@ -261,12 +289,16 @@ export class WhatsappService {
     replyOpts: PatientReplyOptions,
     senderWaId: string,
   ): Promise<string | null> {
+    if (!pending.appointmentId) {
+      return null;
+    }
+    const appointmentId = pending.appointmentId;
     const greeting = this.greeting(replyOpts);
 
     if (textHasExplicitTime(text)) {
       let appt: { id: string; title: string; dateTime: Date | string };
       try {
-        appt = await this.appointments.findOne(pending.appointmentId);
+        appt = await this.appointments.findOne(appointmentId);
       } catch {
         return null; // appointment is gone — let the message be handled normally
       }
@@ -274,7 +306,7 @@ export class WhatsappService {
       if (!when) {
         return null;
       }
-      const updated = await this.appointments.update(pending.appointmentId, {
+      const updated = await this.appointments.update(appointmentId, {
         dateTime: when.dateTime,
         timeKnown: true,
       });
@@ -295,11 +327,172 @@ export class WhatsappService {
     return null; // unrelated message — process it normally
   }
 
+  private parseAwaitShiftSummary(summary: string): AwaitShiftBlockSummary | null {
+    try {
+      return JSON.parse(summary) as AwaitShiftBlockSummary;
+    } catch {
+      return null;
+    }
+  }
+
+  private async handleAwaitShiftBlockReply(
+    pending: PendingActionDto,
+    text: string,
+    replyOpts: PatientReplyOptions,
+    senderWaId: string,
+  ): Promise<string | null> {
+    const greeting = this.greeting(replyOpts);
+    const ctx = this.parseAwaitShiftSummary(pending.summary);
+    if (!ctx?.dateIso) {
+      return null;
+    }
+
+    const shift = parseShiftKindFromText(text);
+    if (!shift) {
+      await this.conversation.setPendingAction(senderWaId, pending);
+      return `${greeting}בוקר, צהריים, ערב או לילה?`;
+    }
+
+    const date = new Date(ctx.dateIso);
+    if (ctx.clear) {
+      await this.shifts.clearByDateAndShift(date, shift);
+      const when = this.shifts.formatDayHeader(date);
+      return `${greeting}ביטלתי משמרת ${shiftKindHebrew(shift)} — ${when}.`;
+    }
+
+    const visitorId = ctx.visitorFamilyMemberId;
+    if (!visitorId) {
+      return null;
+    }
+
+    const saved = await this.shifts.upsert({
+      date: date.toISOString(),
+      shift,
+      visitorFamilyMemberId: visitorId,
+      notes: ctx.notes,
+    });
+    const when = this.shifts.formatDayHeader(date);
+    return `${greeting}עדכנתי — ${shiftKindHebrew(saved.shift)} ${when}: ${saved.visitorName}.`;
+  }
+
+  private resolveShiftDate(
+    parsed: ShiftAssignmentFields,
+    text: string,
+  ): Date | null {
+    if (parsed.date) {
+      const isoTry = new Date(parsed.date);
+      if (!Number.isNaN(isoTry.getTime()) && /^\d{4}-\d{2}-\d{2}/.test(parsed.date)) {
+        return this.shifts.calendarDayStart(isoTry);
+      }
+      const fromParsed = parseAppointmentWhenFromText(parsed.date);
+      if (fromParsed) {
+        return this.shifts.calendarDayStart(new Date(fromParsed.dateTime));
+      }
+    }
+    const fromText = parseAppointmentWhenFromText(text);
+    if (fromText) {
+      return this.shifts.calendarDayStart(new Date(fromText.dateTime));
+    }
+    return null;
+  }
+
+  private async handleShiftAssign(
+    rawText: string,
+    replyOpts: PatientReplyOptions,
+    senderWaId?: string,
+  ): Promise<string> {
+    const greeting = this.greeting(replyOpts);
+    const payload = stripShiftWriteKeyword(stripWakeWord(rawText)).trim();
+    const parsed = await this.ai.parseShiftAssignment(payload, replyOpts);
+    const date = this.resolveShiftDate(parsed, payload);
+    const shift =
+      parsed.shift ?? parseShiftKindFromText(payload);
+
+    if (!date) {
+      return `${greeting}לא הצלחתי לזהות תאריך. אפשר: משמרת, סתיו בוקר מחר`;
+    }
+
+    if (parsed.clear) {
+      if (!shift) {
+        if (senderWaId) {
+          await this.conversation.setPendingAction(senderWaId, {
+            kind: 'awaitShiftBlock',
+            summary: JSON.stringify({
+              dateIso: date.toISOString(),
+              clear: true,
+            } satisfies AwaitShiftBlockSummary),
+          });
+        }
+        return `${greeting}בוקר, צהריים, ערב או לילה — מה לבטל?`;
+      }
+      await this.shifts.clearByDateAndShift(date, shift);
+      const when = this.shifts.formatDayHeader(date);
+      return `${greeting}ביטלתי משמרת ${shiftKindHebrew(shift)} — ${when}.`;
+    }
+
+    if (
+      parsed.notes?.trim() &&
+      !parsed.visitorName &&
+      shift
+    ) {
+      const patched = await this.shifts.patchNotes(
+        date,
+        shift,
+        parsed.notes.trim(),
+      );
+      if (patched) {
+        const when = this.shifts.formatDayHeader(date);
+        return `${greeting}עדכנתי הערה ל${shiftKindHebrew(shift)} ${when}.`;
+      }
+    }
+
+    if (!shift) {
+      const visitor = parsed.visitorName
+        ? await this.familyPersonas.findFamilyMemberByName(parsed.visitorName)
+        : null;
+      if (senderWaId) {
+        await this.conversation.setPendingAction(senderWaId, {
+          kind: 'awaitShiftBlock',
+          summary: JSON.stringify({
+            dateIso: date.toISOString(),
+            visitorFamilyMemberId: visitor?.id,
+            visitorName: parsed.visitorName ?? undefined,
+            notes: parsed.notes ?? undefined,
+          } satisfies AwaitShiftBlockSummary),
+        });
+      }
+      return `${greeting}בוקר, צהריים, ערב או לילה?`;
+    }
+
+    if (!parsed.visitorName?.trim()) {
+      return `${greeting}מי המשמרת ב${shiftKindHebrew(shift)}?`;
+    }
+
+    const visitor = await this.familyPersonas.findFamilyMemberByName(
+      parsed.visitorName,
+    );
+    if (!visitor) {
+      return `${greeting}לא מצאתי במשפחה את "${parsed.visitorName}".`;
+    }
+
+    const saved = await this.shifts.upsert({
+      date: date.toISOString(),
+      shift,
+      visitorFamilyMemberId: visitor.id,
+      notes: parsed.notes ?? undefined,
+    });
+    const when = this.shifts.formatDayHeader(date);
+    return `${greeting}עדכנתי — ${shiftKindHebrew(saved.shift)} ${when}: ${saved.visitorName}.`;
+  }
+
   private async confirmPendingAction(
     pending: PendingActionDto,
     replyOpts: PatientReplyOptions,
   ): Promise<string> {
     const greeting = this.greeting(replyOpts);
+    if (!pending.appointmentId) {
+      return `${greeting}לא מצאתי את התור לביטול (ייתכן שכבר בוטל).`;
+    }
     try {
       const removed = await this.appointments.remove(pending.appointmentId);
       const when = formatAppointmentWhenHebrew(
@@ -320,6 +513,14 @@ export class WhatsappService {
     history: ConversationTurnDto[],
   ): Promise<string | null> {
     const payload = stripWakeWord(text);
+
+    if (isShiftListKeyword(text)) {
+      stripShiftListKeyword(stripWakeWord(text));
+      return await this.shifts.formatShiftGridHebrew(7);
+    }
+    if (isShiftWriteKeyword(text)) {
+      return await this.handleShiftAssign(text, replyOpts, senderWaId);
+    }
 
     // "Save this number" is deterministic (regex) — handle before intent classification.
     const contactSave = parseContactSave(payload);

@@ -41,6 +41,23 @@ export class FamilyPersonaService {
     return row?.gender ?? null;
   }
 
+  async findFamilyMemberByName(nameHint: string) {
+    const hint = nameHint.trim();
+    if (!hint) {
+      return null;
+    }
+    const members = await this.prisma.familyMember.findMany({
+      select: { id: true, displayName: true, gender: true },
+    });
+    for (const m of members) {
+      const name = personaNameFromLabel(m.displayName) ?? m.displayName;
+      if (namesMatch(hint, name)) {
+        return { id: m.id, name, gender: m.gender };
+      }
+    }
+    return null;
+  }
+
   async findUserByDriverName(driverName: string) {
     const hint = driverName.trim();
     if (!hint) {

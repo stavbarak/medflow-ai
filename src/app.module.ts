@@ -13,6 +13,7 @@ import { AiModule } from './ai/ai.module';
 import { QueryModule } from './query/query.module';
 import { WhatsappModule } from './whatsapp/whatsapp.module';
 import { ConversationModule } from './conversation/conversation.module';
+import { ShiftsModule } from './shifts/shifts.module';
 import { RootController } from './root.controller';
 
 @Module({
@@ -30,6 +31,7 @@ import { RootController } from './root.controller';
     AiModule,
     QueryModule,
     ConversationModule,
+    ShiftsModule,
     WhatsappModule,
   ],
   controllers: [RootController],

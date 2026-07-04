@@ -102,7 +102,8 @@ Everything lives in one **PostgreSQL** database, modeled in `[prisma/schema.pris
 | `**UsefulContact**`      | Quick-access numbers: phones (clinic, doctor, taxi) and IDs (ת"ז, member numbers)                  | Editable from web + WhatsApp; in AI facts so "מה המספר של…" works  |
 | `**PasswordResetToken**` | Hashed reset codes (WhatsApp OTP)                                                                  | Short-lived                                                        |
 | `**ConversationTurn**`   | Recent WhatsApp turns per sender                                                                   | Ephemeral; pruned (TTL + cap) + daily cron                         |
-| `**PendingAction**`      | One follow-up the bot is waiting on per sender                                                     | `cancel` (confirm before delete) or `awaitTime` (the missing hour) |
+| `**PendingAction**`      | One follow-up the bot is waiting on per sender                                                     | `cancel`, `awaitTime`, or `awaitShiftBlock` (missing block)        |
+| `**Shift**`              | Visit coordination: one `FamilyMember` per calendar day + block (בוקר/צהריים/ערב/לילה)             | Home or hospital; unique on `(date, shift)`                        |
 
 
 - **Times** are stored in **UTC**; Hebrew formatting uses `Asia/Jerusalem`.
@@ -136,6 +137,7 @@ Full table-by-table notes: `[prisma/schema.prisma](prisma/schema.prisma)`.
 | App wiring / modules                     | `src/app.module.ts`    |
 | Auth (register/login/JWT)                | `src/auth/`            |
 | Appointments CRUD                        | `src/appointments/`    |
+| Visit shifts (REST + weekly purge)       | `src/shifts/`          |
 | Checklist                                | `src/requirements/`    |
 | Useful numbers                           | `src/contacts/`        |
 | Grounded Q&A (DB facts → answer)         | `src/query/`           |

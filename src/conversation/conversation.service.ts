@@ -9,12 +9,20 @@ export type ConversationTurnDto = {
   text: string;
 };
 
-export type PendingActionKind = 'cancel' | 'awaitTime';
+export type PendingActionKind = 'cancel' | 'awaitTime' | 'awaitShiftBlock';
 
 export type PendingActionDto = {
   kind: PendingActionKind;
-  appointmentId: string;
+  appointmentId?: string;
   summary: string;
+};
+
+export type AwaitShiftBlockSummary = {
+  dateIso: string;
+  visitorFamilyMemberId?: string;
+  visitorName?: string;
+  notes?: string;
+  clear?: boolean;
 };
 
 /** Defaults tuned for a small family bot: short-lived working memory, bounded per sender. */
@@ -91,13 +99,13 @@ export class ConversationService {
       create: {
         senderWaId,
         kind: action.kind,
-        appointmentId: action.appointmentId,
+        appointmentId: action.appointmentId ?? null,
         summary: action.summary,
         expiresAt,
       },
       update: {
         kind: action.kind,
-        appointmentId: action.appointmentId,
+        appointmentId: action.appointmentId ?? null,
         summary: action.summary,
         expiresAt,
         createdAt: new Date(),
@@ -121,7 +129,7 @@ export class ConversationService {
     }
     return {
       kind: row.kind as PendingActionKind,
-      appointmentId: row.appointmentId,
+      appointmentId: row.appointmentId ?? undefined,
       summary: row.summary,
     };
   }

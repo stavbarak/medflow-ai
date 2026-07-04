@@ -1,0 +1,28 @@
+flowchart TD
+  subgraph web ["Web SPA (JWT)"]
+    direction TB
+    REG["Register / Login"]
+    JWT["JWT Bearer"]
+    APT["/api/appointments"]
+    Q["/api/query/answer"]
+    EXT["/api/ai/extract"]
+    REG --> JWT
+    JWT --> APT
+    JWT --> Q
+    JWT --> EXT
+  end
+
+  subgraph wa ["WhatsApp (no JWT)"]
+    direction TB
+    MW["Meta webhook"]
+    WH["/api/whatsapp"]
+    AL{"allowlist?"}
+    IS["intent + services"]
+    MW --> WH --> AL --> IS
+  end
+
+  DB[(Postgres)]
+
+  APT --> DB
+  Q --> DB
+  IS --> DB

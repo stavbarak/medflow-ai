@@ -1,0 +1,24 @@
+flowchart TD
+  IN["Inbound WhatsApp text<br/>(Meta POST /api/whatsapp)"] --> ALLOW{"Phone on<br/>family roster?"}
+  ALLOW -->|no| REJ["Send Hebrew rejection"]
+  ALLOW -->|yes| PEND{"Pending follow-up?<br/>(cancel / awaitTime)"}
+  PEND -->|handled| SEND["POST reply via Graph API"]
+  PEND -->|fall through| INTENT{"Classify intent"}
+
+  INTENT -->|list| LIST["Format upcoming from DB<br/>(no LLM)"]
+  INTENT -->|question| QNA["QueryService: facts JSON<br/>+ recent turns"]
+  QNA --> AIQ["AiService: grounded answer"]
+  INTENT -->|create / update| EXT["WhatsappService:<br/>extract / reconcile"]
+  EXT --> AIE["AiService: extraction"]
+  AIE --> APT["AppointmentsService → Postgres"]
+  INTENT -->|cancel| CAN["Match appointment<br/>(confirm if needed)"]
+  LIST --> DB[(Postgres)]
+  AIQ --> DB
+  CAN --> DB
+
+  LIST --> SEND
+  AIQ --> SEND
+  APT --> SEND
+  CAN --> SEND
+
+  SEND --> MEM["Append user + assistant<br/>ConversationTurn"]

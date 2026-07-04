@@ -85,4 +85,20 @@ export class FamilyMemberService {
       throw new ForbiddenException(PHONE_NOT_ON_ALLOWLIST_HE);
     }
   }
+
+  /** All known family phones (DB + env roster) for broadcasts. */
+  async listAllPhones(): Promise<string[]> {
+    const rows = await this.prisma.familyMember.findMany({
+      select: { phoneNumber: true },
+    });
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const p of [...this.getEnvPhones(), ...rows.map((r) => r.phoneNumber)]) {
+      if (!seen.has(p)) {
+        seen.add(p);
+        out.push(p);
+      }
+    }
+    return out;
+  }
 }

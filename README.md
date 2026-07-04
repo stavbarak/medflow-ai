@@ -19,6 +19,7 @@ MedFlowAI is a Hebrew-first family assistant for coordinating a single patient�
 | Notes | Part of appointment create/update/list responses (`notes` field). |
 | Requirements (checklist) | `POST/GET/PATCH/DELETE` under `/api/appointments/:appointmentId/requirements` |
 | Convenience | `GET /api/appointments/upcoming`, `GET /api/appointments/next` |
+| Visit shifts | `GET/PUT/PATCH/DELETE` under `/api/shifts`; roster dropdown `GET /api/shifts/family-members` |
 
 ### Stage 3 — AI (extraction + grounded Q&A)
 
@@ -40,7 +41,7 @@ The bot is implemented in [`src/whatsapp/`](src/whatsapp/). It uses the **same**
 | **Webhook** | `GET /api/whatsapp` — Meta verification (`hub.verify_token` must match **`WHATSAPP_VERIFY_TOKEN`**). `POST /api/whatsapp` — inbound messages (expects Meta **WhatsApp Cloud API** JSON). |
 | **Signature** | If **`WHATSAPP_APP_SECRET`** is set, `X-Hub-Signature-256` is verified (requires Nest `rawBody`, already enabled). If unset, signature check is skipped (dev only). |
 | **Who can write** | Sender must be on the **family roster** (`FamilyMember` table or `ALLOWED_PHONE_NUMBERS` env). Unknown → Hebrew rejection. Web login links a `User` to one `FamilyMember`. |
-| **Routing** | Messages that look like **questions** (e.g. end with `?`, or Hebrew question-style) → grounded **`QueryService`**. Other text → **AI extraction** → new **appointment** (+ optional **requirements**). |
+| **Routing** | Appointment flow via wake word `חנטריש` (list / Q&A / create / update / cancel). **Shifts** use explicit keywords: `משמרת` (assign/replace/clear one block) and `משמרות` (7-day grid). Group chats also accept shift keywords without `חנטריש`. |
 | **Outbound** | If **`WHATSAPP_ACCESS_TOKEN`** and **`WHATSAPP_PHONE_NUMBER_ID`** are set, replies are sent via Graph API. If either is missing, the intended reply is **only logged** (`[WhatsApp לא מוגדר]`) — useful for local testing without Meta tokens. |
 
 **AI:** Set **`OPENAI_API_KEY`** for extraction and Q&A over WhatsApp.

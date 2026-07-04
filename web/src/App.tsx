@@ -7,6 +7,8 @@ import type {
   UsefulContact,
   User,
 } from './types';
+import type { FamilyMemberOption, Shift } from './shift-types';
+import { SHIFT_COLUMNS } from './shift-types';
 import { formatTransportCell, isPhoneLike } from './types';
 import './App.css';
 
@@ -47,21 +49,28 @@ export default function App() {
   const [contactName, setContactName] = useState('');
   const [contactValue, setContactValue] = useState('');
   const [contactNotes, setContactNotes] = useState('');
+  const [shifts, setShifts] = useState<Shift[]>([]);
+  const [familyMembers, setFamilyMembers] = useState<FamilyMemberOption[]>([]);
 
   const loadDashboard = useCallback(async () => {
     setBusy(true);
     setError(null);
     try {
-      const [userRes, nextRes, allRes, contactsRes] = await Promise.all([
+      const [userRes, nextRes, allRes, contactsRes, shiftsRes, rosterRes] =
+        await Promise.all([
         api<User>('/api/users/me'),
         api<Appointment | null>('/api/appointments/next'),
         api<Appointment[]>('/api/appointments'),
         api<UsefulContact[]>('/api/contacts'),
+        api<Shift[]>('/api/shifts'),
+        api<FamilyMemberOption[]>('/api/shifts/family-members'),
       ]);
       setMe(userRes);
       setNextAppt(nextRes);
       setList(allRes);
       setContacts(contactsRes);
+      setShifts(shiftsRes);
+      setFamilyMembers(rosterRes);
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'שגיאה בטעינה';
       setError(msg);
@@ -146,6 +155,81 @@ export default function App() {
     setList([]);
     setAnswer(null);
     setContacts([]);
+    setShifts([]);
+    setFamilyMembers([]);
+  }
+
+  function dayKeyJerusalem(d: Date): string {
+    return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
+  }
+
+  function shiftDays(): Date[] {
+    const days: Date[] = [];
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(start);
+      d.setDate(start.getDate() + i);
+      days.push(d);
+    }
+    return days;
+  }
+
+  function shiftForDay(day: Date, kind: Shift['shift']): Shift | undefined {
+    const dayKey = dayKeyJerusalem(day);
+    return shifts.find(
+      (s) => dayKeyJerusalem(new Date(s.date)) === dayKey && s.shift === kind,
+    );
+  }
+
+  async function assignShift(
+    day: Date,
+    kind: Shift['shift'],
+    visitorFamilyMemberId: string,
+  ) {
+    setError(null);
+    try {
+      const saved = await api<Shift>('/api/shifts', {
+        method: 'PUT',
+        body: JSON.stringify({
+          date: day.toISOString(),
+          shift: kind,
+          visitorFamilyMemberId,
+        }),
+      });
+      setShifts((prev) => {
+        const key = dayKeyJerusalem(day);
+        const rest = prev.filter(
+          (s) =>
+            !(dayKeyJerusalem(new Date(s.date)) === key && s.shift === kind),
+        );
+        return [...rest, saved].sort(
+          (a, b) =>
+            new Date(a.date).getTime() - new Date(b.date).getTime() ||
+            a.shift.localeCompare(b.shift),
+        );
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'עדכון משמרת נכשל');
+    }
+  }
+
+  async function clearShift(existing: Shift) {
+    setError(null);
+    try {
+      await api(`/api/shifts/${existing.id}`, { method: 'DELETE' });
+      setShifts((prev) => prev.filter((s) => s.id !== existing.id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'מחיקת משמרת נכשלה');
+    }
+  }
+
+  function formatShiftDay(day: Date): string {
+    return day.toLocaleDateString('he-IL', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'numeric',
+    });
   }
 
   async function addContact(e: React.FormEvent) {
@@ -426,6 +510,59 @@ export default function App() {
             {busy ? 'חושב…' : 'שאל'}
           </button>
           {answer && <p className="answer">{answer}</p>}
+        </div>
+      </section>
+
+      <section className="card flat">
+        <h2>משמרות (7 ימים)</h2>
+        <p className="muted small">
+          תיאום ביקורים בבית או בבית חולים — גם ב-WhatsApp עם משמרת / משמרות.
+        </p>
+        <div className="table-wrap">
+          <table className="shift-grid">
+            <thead>
+              <tr>
+                <th>יום</th>
+                {SHIFT_COLUMNS.map((col) => (
+                  <th key={col.kind}>{col.label}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {shiftDays().map((day) => (
+                <tr key={day.toISOString()}>
+                  <td>{formatShiftDay(day)}</td>
+                  {SHIFT_COLUMNS.map((col) => {
+                    const row = shiftForDay(day, col.kind);
+                    return (
+                      <td key={col.kind}>
+                        <select
+                          value={row?.visitorFamilyMemberId ?? ''}
+                          onChange={(ev) => {
+                            const v = ev.target.value;
+                            if (!v) {
+                              if (row) {
+                                void clearShift(row);
+                              }
+                              return;
+                            }
+                            void assignShift(day, col.kind, v);
+                          }}
+                        >
+                          <option value="">—</option>
+                          {familyMembers.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.name}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </section>
 

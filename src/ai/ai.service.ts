@@ -2,6 +2,10 @@ import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import OpenAI from 'openai';
 import { parseAppointmentUpdateResponse } from './appointment-update';
+import {
+  parseShiftAssignmentResponse,
+  type ShiftAssignmentFields,
+} from './shift-assignment';
 import { filterNotesToSourceText } from '../common/utils/notes-grounding';
 import {
   mergeWakeAppointmentExtraction,
@@ -148,6 +152,45 @@ Read natural Hebrew including negation and visit type:
     }
   }
 
+  async parseShiftAssignment(
+    userMessage: string,
+    replyOptions?: PatientReplyOptions,
+  ): Promise<ShiftAssignmentFields> {
+    const openai = this.ensureClient();
+    const label = patientLabelForPrompt(this.patientLabel, replyOptions);
+    const personas = await this.familyPersonaSuffix();
+    const completion = await openai.chat.completions.create({
+      model: this.model,
+      response_format: { type: 'json_object' },
+      messages: [
+        {
+          role: 'system',
+          content: `You extract a visit shift assignment from Hebrew WhatsApp text for ONE patient (${label}). Four blocks per day: morning (בוקר), afternoon (צהריים), evening (ערב), night (לילה). Return JSON:
+
+{
+  "visitorName": optional string — first name of family visitor,
+  "date": optional ISO date YYYY-MM-DD or D.M / D.M.Y as written,
+  "shift": optional "morning" | "afternoon" | "evening" | "night" or Hebrew block name,
+  "clear": optional boolean — true when user cancels/clears a block (ביטול, תבטל),
+  "notes": optional string — note for this block only
+}
+
+Examples: "שגיא בוקר ביום שני" → visitorName+shift+date; "תבטל ערב מחר" → clear+shift+date; "סתיו במקום שירי בערב מחר" → visitorName+shift+date. Omit fields not mentioned. Hebrew context only.${personas}`,
+        },
+        { role: 'user', content: userMessage },
+      ],
+    });
+    const raw = completion.choices[0]?.message?.content;
+    if (!raw) {
+      return {};
+    }
+    try {
+      return parseShiftAssignmentResponse(JSON.parse(raw) as unknown);
+    } catch {
+      return {};
+    }
+  }
+
   async answerQuestionFromFacts(
     question: string,
     factsJson: string,
@@ -165,7 +208,7 @@ Read natural Hebrew including negation and visit type:
           role: 'system',
           content: `Hebrew WhatsApp chat about one patient's appointments (${this.patientLabel}). Continue the conversation naturally and briefly.
 
-Use FACTS for calendar data (times, places, transport, counts) — do not invent. Copy dates/times/places from FACTS. When FACTS.stats is present, stats.count is the number for this question and stats.appointments are the matching rows.
+Use FACTS for calendar data (times, places, transport, counts, shifts) — do not invent. Copy dates/times/places from FACTS. When FACTS.stats is present, stats.count is the number for this question and stats.appointments are the matching rows. When FACTS.shifts is present, use it for visit shift blocks (בוקר/צהריים/ערב/לילה).
 
 Reply in Hebrew only.${addressHint ? `\n${addressHint}` : ''}${persona}${personas}`,
         },
