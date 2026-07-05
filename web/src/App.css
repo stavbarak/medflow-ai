@@ -231,7 +231,7 @@ h2 {
   overflow-x: auto;
 }
 
-.shift-grid select {
+.shift-cell {
   width: 100%;
   min-width: 5.5rem;
   padding: 0.35rem 0.4rem;

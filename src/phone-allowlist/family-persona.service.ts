@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { Gender } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -56,6 +57,27 @@ export class FamilyPersonaService {
       }
     }
     return null;
+  }
+
+  /** Match roster by name, or create a guest row for ad-hoc visitors (web free text). */
+  async findOrCreateMemberByName(nameHint: string) {
+    const existing = await this.findFamilyMemberByName(nameHint);
+    if (existing) {
+      return existing;
+    }
+    const displayName = nameHint.trim();
+    const id = randomUUID();
+    const row = await this.prisma.familyMember.create({
+      data: {
+        id: `guest-${id}`,
+        phoneNumber: `guest-${id}`,
+        displayName,
+        gender: 'male',
+      },
+      select: { id: true, displayName: true, gender: true },
+    });
+    const name = personaNameFromLabel(row.displayName) ?? row.displayName;
+    return { id: row.id, name, gender: row.gender };
   }
 
   async findUserByDriverName(driverName: string) {

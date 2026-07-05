@@ -16,6 +16,7 @@ import {
 } from '../common/utils/shift-kind';
 import { personaNameFromLabel } from '../common/utils/family-persona';
 import { PrismaService } from '../prisma/prisma.service';
+import { FamilyPersonaService } from '../phone-allowlist/family-persona.service';
 import { UpsertShiftDto, UpdateShiftDto } from './dto/upsert-shift.dto';
 
 const shiftInclude = {
@@ -38,7 +39,31 @@ export type ShiftDto = {
 
 @Injectable()
 export class ShiftsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly familyPersonas: FamilyPersonaService,
+  ) {}
+
+  private async resolveVisitorId(
+    dto: Pick<UpsertShiftDto, 'visitorFamilyMemberId' | 'visitorName'>,
+  ): Promise<string> {
+    if (dto.visitorFamilyMemberId?.trim()) {
+      const n = await this.prisma.familyMember.count({
+        where: { id: dto.visitorFamilyMemberId.trim() },
+      });
+      if (!n) {
+        throw new BadRequestException('מבקר לא נמצא ברשימה');
+      }
+      return dto.visitorFamilyMemberId.trim();
+    }
+    if (dto.visitorName?.trim()) {
+      const member = await this.familyPersonas.findOrCreateMemberByName(
+        dto.visitorName,
+      );
+      return member.id;
+    }
+    throw new BadRequestException('יש לציין מבקר');
+  }
 
   private mapRow(row: {
     id: string;
@@ -130,6 +155,7 @@ export class ShiftsService {
 
   async upsert(dto: UpsertShiftDto): Promise<ShiftDto> {
     const date = this.calendarDayStart(new Date(dto.date));
+    const visitorFamilyMemberId = await this.resolveVisitorId(dto);
     const row = await this.prisma.shift.upsert({
       where: {
         date_shift: { date, shift: dto.shift },
@@ -137,11 +163,11 @@ export class ShiftsService {
       create: {
         date,
         shift: dto.shift,
-        visitorFamilyMemberId: dto.visitorFamilyMemberId,
+        visitorFamilyMemberId,
         notes: dto.notes ?? '',
       },
       update: {
-        visitorFamilyMemberId: dto.visitorFamilyMemberId,
+        visitorFamilyMemberId,
         ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
       },
       include: shiftInclude,
@@ -151,12 +177,19 @@ export class ShiftsService {
 
   async update(id: string, dto: UpdateShiftDto): Promise<ShiftDto> {
     await this.ensureExists(id);
+    const data: {
+      visitorFamilyMemberId?: string;
+      notes?: string;
+    } = {};
+    if (dto.visitorFamilyMemberId || dto.visitorName) {
+      data.visitorFamilyMemberId = await this.resolveVisitorId(dto);
+    }
+    if (dto.notes !== undefined) {
+      data.notes = dto.notes;
+    }
     const row = await this.prisma.shift.update({
       where: { id },
-      data: {
-        visitorFamilyMemberId: dto.visitorFamilyMemberId,
-        notes: dto.notes,
-      },
+      data,
       include: shiftInclude,
     });
     return this.mapRow(row);

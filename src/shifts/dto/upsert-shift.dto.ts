@@ -1,9 +1,9 @@
 import {
   IsEnum,
   IsISO8601,
+  IsNotEmpty,
   IsOptional,
   IsString,
-  IsUUID,
   MaxLength,
 } from 'class-validator';
 import { ShiftKind } from '@prisma/client';
@@ -15,8 +15,18 @@ export class UpsertShiftDto {
   @IsEnum(ShiftKind)
   shift!: ShiftKind;
 
-  @IsUUID()
-  visitorFamilyMemberId!: string;
+  /** Roster member id (e.g. fm-9725…), or use visitorName for free text. */
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  visitorFamilyMemberId?: string;
+
+  /** Free-text visitor; creates a guest roster row when not matched by name. */
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(80)
+  visitorName?: string;
 
   @IsOptional()
   @IsString()
@@ -26,8 +36,15 @@ export class UpsertShiftDto {
 
 export class UpdateShiftDto {
   @IsOptional()
-  @IsUUID()
+  @IsString()
+  @IsNotEmpty()
   visitorFamilyMemberId?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(80)
+  visitorName?: string;
 
   @IsOptional()
   @IsString()

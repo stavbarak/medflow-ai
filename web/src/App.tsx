@@ -185,7 +185,7 @@ export default function App() {
   async function assignShift(
     day: Date,
     kind: Shift['shift'],
-    visitorFamilyMemberId: string,
+    visitor: { visitorFamilyMemberId?: string; visitorName?: string },
   ) {
     setError(null);
     try {
@@ -194,7 +194,7 @@ export default function App() {
         body: JSON.stringify({
           date: day.toISOString(),
           shift: kind,
-          visitorFamilyMemberId,
+          ...visitor,
         }),
       });
       setShifts((prev) => {
@@ -212,6 +212,27 @@ export default function App() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'עדכון משמרת נכשל');
     }
+  }
+
+  async function saveShiftCell(
+    day: Date,
+    kind: Shift['shift'],
+    text: string,
+    existing?: Shift,
+  ) {
+    const trimmed = text.trim();
+    if (!trimmed) {
+      if (existing) {
+        await clearShift(existing);
+      }
+      return;
+    }
+    const roster = familyMembers.find((m) => m.name === trimmed);
+    if (roster) {
+      await assignShift(day, kind, { visitorFamilyMemberId: roster.id });
+      return;
+    }
+    await assignShift(day, kind, { visitorName: trimmed });
   }
 
   async function clearShift(existing: Shift) {
@@ -517,7 +538,13 @@ export default function App() {
         <h2>משמרות (7 ימים)</h2>
         <p className="muted small">
           תיאום ביקורים בבית או בבית חולים — גם ב-WhatsApp עם משמרת / משמרות.
+          בחרו מהרשימה או הקלידו שם (Enter / יציאה מהשדה לשמירה).
         </p>
+        <datalist id="shift-roster">
+          {familyMembers.map((m) => (
+            <option key={m.id} value={m.name} />
+          ))}
+        </datalist>
         <div className="table-wrap">
           <table className="shift-grid">
             <thead>
@@ -536,26 +563,26 @@ export default function App() {
                     const row = shiftForDay(day, col.kind);
                     return (
                       <td key={col.kind}>
-                        <select
-                          value={row?.visitorFamilyMemberId ?? ''}
-                          onChange={(ev) => {
-                            const v = ev.target.value;
-                            if (!v) {
-                              if (row) {
-                                void clearShift(row);
-                              }
-                              return;
-                            }
-                            void assignShift(day, col.kind, v);
+                        <input
+                          className="shift-cell"
+                          list="shift-roster"
+                          defaultValue={row?.visitorName ?? ''}
+                          key={`${day.toISOString()}-${col.kind}-${row?.id ?? 'empty'}-${row?.visitorName ?? ''}`}
+                          placeholder="—"
+                          onBlur={(ev) => {
+                            void saveShiftCell(
+                              day,
+                              col.kind,
+                              ev.target.value,
+                              row,
+                            );
                           }}
-                        >
-                          <option value="">—</option>
-                          {familyMembers.map((m) => (
-                            <option key={m.id} value={m.id}>
-                              {m.name}
-                            </option>
-                          ))}
-                        </select>
+                          onKeyDown={(ev) => {
+                            if (ev.key === 'Enter') {
+                              ev.currentTarget.blur();
+                            }
+                          }}
+                        />
                       </td>
                     );
                   })}
