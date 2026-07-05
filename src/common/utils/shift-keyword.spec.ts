@@ -1,4 +1,5 @@
 import {
+  looksLikeShiftQuestion,
   containsShiftKeyword,
   isShiftListKeyword,
   isShiftWriteKeyword,
@@ -15,5 +16,10 @@ describe('shift-keyword', () => {
     expect(containsShiftKeyword('חנטריש משמרות')).toBe(true);
     expect(containsShiftKeyword('משמרת ערב')).toBe(true);
     expect(containsShiftKeyword('יש תור')).toBe(false);
+  });
+
+  it('detects shift questions vs assigns', () => {
+    expect(looksLikeShiftQuestion('מי מגיע היום?')).toBe(true);
+    expect(looksLikeShiftQuestion('סתיו בוקר מחר')).toBe(false);
   });
 });

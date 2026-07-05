@@ -33,12 +33,13 @@ export class ShiftsScheduleService {
     const token = this.config.get<string>('WHATSAPP_ACCESS_TOKEN');
     const phoneNumberId = this.config.get<string>('WHATSAPP_PHONE_NUMBER_ID');
     if (!token || !phoneNumberId) {
-      this.logger.warn('WhatsApp not configured — skipping shift weekly reminder');
+      this.logger.warn(
+        'WhatsApp not configured — skipping shift weekly reminder',
+      );
       return;
     }
 
-    const message =
-      'סוף שבוע — אפשר לעדכן משמרות לשבוע הבא. שלחו משמרות לראות את הלוח.';
+    const message = 'שבוע טוב, אפשר לעדכן משמרות לאבא לשבוע הבא ';
     const phones = await this.familyMembers.listAllPhones();
     for (const phone of phones) {
       try {

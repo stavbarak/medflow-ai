@@ -27,6 +27,7 @@ import {
   listDateMatchesInText,
   parseAppointmentWhenFromMatch,
   parseAppointmentWhenFromText,
+  parseRelativeCalendarDayFromText,
   textHasExplicitTime,
 } from '../common/utils/appointment-datetime';
 import { buildSchedulePatch } from '../common/utils/appointment-update-patch';
@@ -56,6 +57,7 @@ import {
   containsShiftKeyword,
   isShiftListKeyword,
   isShiftWriteKeyword,
+  looksLikeShiftQuestion,
   stripShiftListKeyword,
   stripShiftWriteKeyword,
 } from '../common/utils/shift-keyword';
@@ -380,6 +382,10 @@ export class WhatsappService {
     text: string,
   ): Date | null {
     if (parsed.date) {
+      const relative = parseRelativeCalendarDayFromText(parsed.date);
+      if (relative) {
+        return this.shifts.calendarDayStart(relative);
+      }
       const isoTry = new Date(parsed.date);
       if (!Number.isNaN(isoTry.getTime()) && /^\d{4}-\d{2}-\d{2}/.test(parsed.date)) {
         return this.shifts.calendarDayStart(isoTry);
@@ -392,6 +398,10 @@ export class WhatsappService {
     const fromText = parseAppointmentWhenFromText(text);
     if (fromText) {
       return this.shifts.calendarDayStart(new Date(fromText.dateTime));
+    }
+    const relative = parseRelativeCalendarDayFromText(text);
+    if (relative) {
+      return this.shifts.calendarDayStart(relative);
     }
     return null;
   }
@@ -519,6 +529,10 @@ export class WhatsappService {
       return await this.shifts.formatShiftGridHebrew(7);
     }
     if (isShiftWriteKeyword(text)) {
+      const shiftPayload = stripShiftWriteKeyword(stripWakeWord(text)).trim();
+      if (looksLikeShiftQuestion(shiftPayload)) {
+        return await this.query.answerWakeWord(shiftPayload, replyOpts, history);
+      }
       return await this.handleShiftAssign(text, replyOpts, senderWaId);
     }
 

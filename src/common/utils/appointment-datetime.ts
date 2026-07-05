@@ -270,6 +270,107 @@ export function listDateMatchesInText(text: string): Array<{
   return matches;
 }
 
+const HEBREW_WEEKDAY: Record<string, number> = {
+  ראשון: 0,
+  שני: 1,
+  שלישי: 2,
+  רביעי: 3,
+  חמישי: 4,
+  שישי: 5,
+  שבת: 6,
+};
+
+function addJerusalemDays(day: Date, count: number): Date {
+  const { year, month, day: d } = getJerusalemParts(day);
+  let y = year;
+  let m = month;
+  let dd = d + count;
+  const dim = () => new Date(y, m, 0).getDate();
+  while (dd > dim()) {
+    dd -= dim();
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+  }
+  while (dd < 1) {
+    m -= 1;
+    if (m < 1) {
+      m = 12;
+      y -= 1;
+    }
+    dd += dim();
+  }
+  return jerusalemLocalToUtc(y, m, dd, 0, 0);
+}
+
+function jerusalemTodayStart(now = new Date()): Date {
+  const { year, month, day } = getJerusalemParts(now);
+  return jerusalemLocalToUtc(year, month, day, 0, 0);
+}
+
+function jerusalemWeekdayIndex(now = new Date()): number {
+  const noon = jerusalemLocalToUtc(
+    getJerusalemParts(now).year,
+    getJerusalemParts(now).month,
+    getJerusalemParts(now).day,
+    12,
+    0,
+  );
+  const label = noon.toLocaleDateString('en-US', {
+    timeZone: JERUSALEM_TZ,
+    weekday: 'short',
+  });
+  const dowMap: Record<string, number> = {
+    Sun: 0,
+    Mon: 1,
+    Tue: 2,
+    Wed: 3,
+    Thu: 4,
+    Fri: 5,
+    Sat: 6,
+  };
+  return dowMap[label] ?? 0;
+}
+
+/** Relative calendar day in Jerusalem: היום, מחר, אתמול, or "יום שני" / "ביום שני". */
+export function parseRelativeCalendarDayFromText(
+  text: string,
+  now = new Date(),
+): Date | null {
+  const t = text.trim();
+  if (!t) {
+    return null;
+  }
+  const todayStart = jerusalemTodayStart(now);
+  if (/\bהיום\b/u.test(t)) {
+    return todayStart;
+  }
+  if (/\bמחר\b/u.test(t)) {
+    return addJerusalemDays(todayStart, 1);
+  }
+  if (/\bאתמול\b/u.test(t)) {
+    return addJerusalemDays(todayStart, -1);
+  }
+  const weekdayMatch = t.match(
+    /(?:^|[\s,])(?:ביום|יום)\s+(ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)(?:[\s,]|$)/u,
+  );
+  if (weekdayMatch) {
+    const target = HEBREW_WEEKDAY[weekdayMatch[1]];
+    if (target === undefined) {
+      return null;
+    }
+    const current = jerusalemWeekdayIndex(now);
+    let delta = target - current;
+    if (delta <= 0) {
+      delta += 7;
+    }
+    return addJerusalemDays(todayStart, delta);
+  }
+  return null;
+}
+
 export function formatAppointmentWhenHebrew(
   iso: string | Date,
   hasTime: boolean,
