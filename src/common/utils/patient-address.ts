@@ -79,7 +79,7 @@ export function senderPersonaInstruction(options?: PatientReplyOptions): string 
   const name = options.senderName?.trim();
   if (name) {
     parts.push(
-      `You are speaking with ${name}. Address them by name naturally (e.g. open with their name) when it fits.`,
+      `The sender is ${name} (for gender/context only). Do NOT start every reply with their name — skip it in follow-ups; use it at most when opening a conversation.`,
     );
   }
   if (options.senderGender) {

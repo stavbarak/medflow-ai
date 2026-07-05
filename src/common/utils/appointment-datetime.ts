@@ -305,9 +305,15 @@ function addJerusalemDays(day: Date, count: number): Date {
   return jerusalemLocalToUtc(y, m, dd, 0, 0);
 }
 
-function jerusalemTodayStart(now = new Date()): Date {
+export function jerusalemTodayStart(now = new Date()): Date {
   const { year, month, day } = getJerusalemParts(now);
   return jerusalemLocalToUtc(year, month, day, 0, 0);
+}
+
+/** YYYY-MM-DD in Asia/Jerusalem for a stored instant. */
+export function jerusalemDateKey(date: Date): string {
+  const { year, month, day } = getJerusalemParts(date);
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
 function jerusalemWeekdayIndex(now = new Date()): number {

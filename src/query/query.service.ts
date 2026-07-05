@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { formatAppointmentWhenHebrew, jerusalemCalendarDayRange } from '../common/utils/appointment-datetime';
+import { formatAppointmentWhenHebrew, jerusalemCalendarDayRange, jerusalemDateKey, parseRelativeCalendarDayFromText } from '../common/utils/appointment-datetime';
 import { formatAppointmentTransportHebrew } from '../common/utils/appointment-transport';
 import { shiftKindHebrew } from '../common/utils/shift-kind';
 import { personaNameFromLabel } from '../common/utils/family-persona';
@@ -146,6 +146,9 @@ export class QueryService {
     const pastFrom = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000);
     const shiftFrom = this.shifts.calendarDayStart(now);
     const shiftTo = this.shifts.defaultRangeEnd(shiftFrom);
+    const todayStart = shiftFrom;
+    const tomorrowStart =
+      parseRelativeCalendarDayFromText('מחר', now) ?? todayStart;
 
     const keyword = extractTreatmentKeyword(question);
 
@@ -180,14 +183,21 @@ export class QueryService {
         shiftsPromise,
       ]);
 
-    const shifts = shiftRows.map((s) => ({
-      date: s.date.toISOString(),
-      shift: s.shift,
-      shiftHebrew: shiftKindHebrew(s.shift),
-      visitor:
-        personaNameFromLabel(s.visitor.displayName) ?? s.visitor.displayName,
-      notes: s.notes,
-    }));
+    const shifts = shiftRows.map((s) => {
+      const dayKey = jerusalemDateKey(s.date);
+      return {
+        dateJerusalem: dayKey,
+        dateHebrew: this.shifts.formatDayHeader(s.date),
+        isToday: dayKey === jerusalemDateKey(todayStart),
+        isTomorrow: dayKey === jerusalemDateKey(tomorrowStart),
+        shift: s.shift,
+        shiftHebrew: shiftKindHebrew(s.shift),
+        visitor:
+          personaNameFromLabel(s.visitor.displayName) ??
+          s.visitor.displayName,
+        notes: s.notes,
+      };
+    });
 
     const includeShifts =
       shifts.length > 0 ||
@@ -217,7 +227,17 @@ export class QueryService {
       upcomingAppointments: upcoming.map((a) => this.toFactRow(a)),
       recentPastAppointments: recentPast.map((a) => this.toFactRow(a)),
       usefulContacts,
-      ...(includeShifts ? { shifts } : {}),
+      ...(includeShifts
+        ? {
+            calendar: {
+              todayJerusalem: jerusalemDateKey(todayStart),
+              todayHebrew: this.shifts.formatDayHeader(todayStart),
+              tomorrowJerusalem: jerusalemDateKey(tomorrowStart),
+              tomorrowHebrew: this.shifts.formatDayHeader(tomorrowStart),
+            },
+            shifts,
+          }
+        : {}),
     };
   }
 
