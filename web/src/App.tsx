@@ -58,13 +58,13 @@ export default function App() {
     try {
       const [userRes, nextRes, allRes, contactsRes, shiftsRes, rosterRes] =
         await Promise.all([
-        api<User>('/api/users/me'),
-        api<Appointment | null>('/api/appointments/next'),
-        api<Appointment[]>('/api/appointments'),
-        api<UsefulContact[]>('/api/contacts'),
-        api<Shift[]>('/api/shifts'),
-        api<FamilyMemberOption[]>('/api/shifts/family-members'),
-      ]);
+          api<User>('/api/users/me'),
+          api<Appointment | null>('/api/appointments/next'),
+          api<Appointment[]>('/api/appointments'),
+          api<UsefulContact[]>('/api/contacts'),
+          api<Shift[]>('/api/shifts'),
+          api<FamilyMemberOption[]>('/api/shifts/family-members'),
+        ]);
       setMe(userRes);
       setNextAppt(nextRes);
       setList(allRes);
@@ -123,8 +123,7 @@ export default function App() {
         setTokenState(res.access_token);
         return;
       }
-      const path =
-        tab === 'login' ? '/api/auth/login' : '/api/auth/register';
+      const path = tab === 'login' ? '/api/auth/login' : '/api/auth/register';
       const body =
         tab === 'login'
           ? JSON.stringify({ phoneNumber: phone, password })
@@ -310,7 +309,7 @@ export default function App() {
     return (
       <div className="shell">
         <header className="hero">
-          <h1>MedFlow AI</h1>
+          <h1>חנטריש</h1>
           <p className="muted">ניהול תורים למשפחה — גישה מאובטחת</p>
         </header>
 
@@ -399,9 +398,7 @@ export default function App() {
                 />
               </label>
             )}
-            {(tab === 'login' ||
-              tab === 'register' ||
-              tab === 'reset') && (
+            {(tab === 'login' || tab === 'register' || tab === 'reset') && (
               <label>
                 {tab === 'reset' ? 'סיסמה חדשה' : 'סיסמה'}
                 <input
@@ -411,9 +408,7 @@ export default function App() {
                   required
                   minLength={6}
                   autoComplete={
-                    tab === 'login'
-                      ? 'current-password'
-                      : 'new-password'
+                    tab === 'login' ? 'current-password' : 'new-password'
                   }
                 />
               </label>
@@ -467,7 +462,7 @@ export default function App() {
     <div className="shell wide">
       <header className="topbar">
         <div>
-          <h1>MedFlow AI</h1>
+          <h1>חנטריש</h1>
           <p className="muted small">
             שלום{me ? `, ${me.name}` : ''}
             {me?.role ? ` · ${me.role}` : ''}
@@ -628,8 +623,8 @@ export default function App() {
       <section className="card flat">
         <h2>מספרים שימושיים</h2>
         <p className="muted small">
-          טלפונים של מרפאות ורופאים, ת"ז, מספרי מנוי — זמינים גם לבוט
-          ב-WhatsApp (אפשר לשאול "מה המספר של…").
+          טלפונים של מרפאות ורופאים, ת"ז, מספרי מנוי — זמינים גם לבוט ב-WhatsApp
+          (אפשר לשאול "מה המספר של…").
         </p>
         {contacts.length === 0 ? (
           <p className="muted">אין מספרים שמורים עדיין.</p>
