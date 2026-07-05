@@ -350,13 +350,13 @@ export function parseRelativeCalendarDayFromText(
     return null;
   }
   const todayStart = jerusalemTodayStart(now);
-  if (/\bהיום\b/u.test(t)) {
+  if (/היום/u.test(t)) {
     return todayStart;
   }
-  if (/\bמחר\b/u.test(t)) {
+  if (/מחר/u.test(t)) {
     return addJerusalemDays(todayStart, 1);
   }
-  if (/\bאתמול\b/u.test(t)) {
+  if (/אתמול/u.test(t)) {
     return addJerusalemDays(todayStart, -1);
   }
   const weekdayMatch = t.match(

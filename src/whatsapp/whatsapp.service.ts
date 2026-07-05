@@ -61,6 +61,7 @@ import {
   stripShiftListKeyword,
   stripShiftWriteKeyword,
 } from '../common/utils/shift-keyword';
+import { isShiftTopicFollowUp } from '../common/utils/shift-question';
 import {
   parseShiftKindFromText,
   shiftKindHebrew,
@@ -528,11 +529,22 @@ export class WhatsappService {
       stripShiftListKeyword(stripWakeWord(text));
       return await this.shifts.formatShiftGridHebrew(7);
     }
+
+    const shiftPayload = isShiftWriteKeyword(text)
+      ? stripShiftWriteKeyword(stripWakeWord(text)).trim()
+      : stripWakeWord(text).trim();
+
+    const shiftQuestion =
+      looksLikeShiftQuestion(shiftPayload) &&
+      (isShiftWriteKeyword(text) ||
+        isShiftTopicFollowUp(shiftPayload, history) ||
+        /\b(?:בוקר|צהריים|ערב|לילה|מחר|היום)\b/u.test(shiftPayload));
+
+    if (shiftQuestion) {
+      return await this.shifts.answerShiftQuestionHebrew(shiftPayload, history);
+    }
+
     if (isShiftWriteKeyword(text)) {
-      const shiftPayload = stripShiftWriteKeyword(stripWakeWord(text)).trim();
-      if (looksLikeShiftQuestion(shiftPayload)) {
-        return await this.query.answerWakeWord(shiftPayload, replyOpts, history);
-      }
       return await this.handleShiftAssign(text, replyOpts, senderWaId);
     }
 

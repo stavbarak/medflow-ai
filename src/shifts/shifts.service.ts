@@ -17,6 +17,11 @@ import {
 import { personaNameFromLabel } from '../common/utils/family-persona';
 import { PrismaService } from '../prisma/prisma.service';
 import { FamilyPersonaService } from '../phone-allowlist/family-persona.service';
+import {
+  formatShiftQuestionAnswer,
+  resolveShiftQuestionBlock,
+  resolveShiftQuestionDay,
+} from '../common/utils/shift-question';
 import { UpsertShiftDto, UpdateShiftDto } from './dto/upsert-shift.dto';
 
 const shiftInclude = {
@@ -320,6 +325,30 @@ export class ShiftsService {
       lines.push('');
     }
     return lines.join('\n').trim();
+  }
+
+  /** Deterministic shift Q&A — reads DB directly; no LLM. */
+  async answerShiftQuestionHebrew(
+    question: string,
+    history: { role: string; text: string }[] = [],
+    now = new Date(),
+  ): Promise<string> {
+    const day = resolveShiftQuestionDay(question, history, now);
+    const block = resolveShiftQuestionBlock(question, history);
+    const { start, end } = jerusalemCalendarDayRange(day);
+    const rows = await this.prisma.shift.findMany({
+      where: { date: { gte: start, lt: end } },
+      include: shiftInclude,
+    });
+    const visitors: Partial<Record<ShiftKind, string | null>> = {};
+    for (const kind of SHIFT_KIND_ORDER) {
+      const row = rows.find((r) => r.shift === kind);
+      visitors[kind] = row
+        ? personaNameFromLabel(row.visitor.displayName) ??
+          row.visitor.displayName
+        : null;
+    }
+    return formatShiftQuestionAnswer({ day, now, block, visitors });
   }
 
   async listFamilyMembers() {

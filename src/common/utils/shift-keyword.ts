@@ -26,19 +26,4 @@ export function stripShiftWriteKeyword(text: string): string {
 }
 
 /** Question about shifts (who/when) — not an assign/clear write. */
-export function looksLikeShiftQuestion(text: string): boolean {
-  const t = text.trim();
-  if (!t) {
-    return false;
-  }
-  if (/\?/.test(t)) {
-    return true;
-  }
-  if (/^(?:מי|מתי|כמה|איפה|האם)\b/u.test(t)) {
-    return true;
-  }
-  if (/\b(?:מי|מתי)\s+(?:מגיע|בא|אצל|עושה|משמרת|יש)\b/u.test(t)) {
-    return true;
-  }
-  return false;
-}
+export { looksLikeShiftQuestion, isShiftTopicFollowUp } from './shift-question';

@@ -27,10 +27,10 @@ export function parseShiftKindFromText(text: string): ShiftKind | null {
   if (/(?:^|[\s,])בוקר(?:[\s,]|$)/u.test(t)) {
     return 'morning';
   }
-  if (/\bבבוקר\b/u.test(t) || /בבוקר/u.test(t)) {
+  if (/בבוקר/u.test(t)) {
     return 'morning';
   }
-  if (/(?:^|[\s,])צהריים(?:[\s,]|$)/u.test(t) || /\bבצהריים\b/u.test(t)) {
+  if (/(?:^|[\s,])צהריים(?:[\s,]|$)/u.test(t) || /בצהריים/u.test(t)) {
     return 'afternoon';
   }
   if (
