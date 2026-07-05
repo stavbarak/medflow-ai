@@ -42,13 +42,12 @@ describe('patient-address', () => {
     expect(opts.senderGender).toBe('female');
   });
 
-  it('builds a name + gendered-address instruction', () => {
+  it('builds gender-only address instruction', () => {
     const instruction = senderPersonaInstruction({
       addressSecondPerson: false,
       senderName: 'שירי',
       senderGender: 'female',
     });
-    expect(instruction).toContain('שירי');
     expect(instruction).toContain('feminine');
     expect(senderPersonaInstruction()).toBe('');
   });

@@ -61,33 +61,17 @@ export function patientAnswerInstruction(options?: PatientReplyOptions): string 
   if (!options?.addressSecondPerson) {
     return '';
   }
-  return (
-    'The reader IS the patient. Reply in second person (אתה/לך/אותך): e.g. "יש לך תור", "עדי יסיע אותך". ' +
-    'Never say אבא when addressing them. Adapt transport/notes from facts to second person when needed.'
-  );
+  return 'The reader is the patient — use second person (אתה/לך), not אבא.';
 }
 
 /**
- * Instruction telling the model who it is addressing (name + gender) so replies are
- * personal and use correct gendered Hebrew. The person addressed is always the sender.
+ * Gender only — phrasing stays natural; no name/salutation rules.
  */
 export function senderPersonaInstruction(options?: PatientReplyOptions): string {
-  if (!options) {
+  if (!options?.senderGender) {
     return '';
   }
-  const parts: string[] = [];
-  const name = options.senderName?.trim();
-  if (name) {
-    parts.push(
-      `The sender is ${name} (for gender/context only). Do NOT start every reply with their name — skip it in follow-ups; use it at most when opening a conversation.`,
-    );
-  }
-  if (options.senderGender) {
-    parts.push(
-      options.senderGender === 'female'
-        ? 'The person you address is female — use feminine second-person Hebrew (את, and feminine verb forms such as שמת/ביקשת/רוצה).'
-        : 'The person you address is male — use masculine second-person Hebrew (אתה, and masculine verb forms such as שמת/ביקשת/רוצה).',
-    );
-  }
-  return parts.length ? ` ${parts.join(' ')}` : '';
+  return options.senderGender === 'female'
+    ? ' The reader is female — feminine Hebrew.'
+    : ' The reader is male — masculine Hebrew.';
 }

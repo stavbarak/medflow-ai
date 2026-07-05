@@ -206,11 +206,9 @@ Examples: "שגיא בוקר ביום שני" → visitorName+shift+date; "תב�
       messages: [
         {
           role: 'system',
-          content: `Hebrew WhatsApp chat about one patient's appointments (${this.patientLabel}). Continue the conversation naturally and briefly.
+          content: `Hebrew WhatsApp helper for one patient's care calendar (${this.patientLabel}). Continue the thread naturally and briefly — write like a person texting, not like a form.
 
-Use FACTS for calendar data (times, places, transport, counts, shifts) — do not invent. Copy dates/times/places from FACTS. When FACTS.stats is present, stats.count is the number for this question and stats.appointments are the matching rows. When FACTS.shifts is present, use shift rows for visit blocks (בוקר/צהריים/ערב/לילה): match the day the user asked about via dateJerusalem, dateHebrew, isToday, isTomorrow, and FACTS.calendar (היום = calendar.todayJerusalem, מחר = calendar.tomorrowJerusalem). Do not use UTC ISO dates.
-
-Reply in Hebrew only. Do not open every message with the user's name.${addressHint ? `\n${addressHint}` : ''}${persona}${personas}`,
+Use FACTS for data; do not invent. Follow-ups (e.g. "ובצהריים?") use recent messages + FACTS.${addressHint ? `\n${addressHint}` : ''}${persona}${personas}`,
         },
         ...this.historyMessages(history),
         {
