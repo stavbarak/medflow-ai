@@ -5,8 +5,12 @@ describe('isAffirmation', () => {
     expect(isAffirmation('כן')).toBe(true);
     expect(isAffirmation('כן!')).toBe(true);
     expect(isAffirmation('אישור')).toBe(true);
-    expect(isAffirmation('לבטל')).toBe(true);
     expect(isAffirmation('ok')).toBe(true);
+  });
+
+  it('does not treat cancel verbs as affirmation', () => {
+    expect(isAffirmation('לבטל')).toBe(false);
+    expect(isAffirmation('תבטל')).toBe(false);
   });
 
   it('rejects unrelated messages', () => {

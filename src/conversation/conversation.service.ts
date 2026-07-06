@@ -9,7 +9,11 @@ export type ConversationTurnDto = {
   text: string;
 };
 
-export type PendingActionKind = 'cancel' | 'awaitTime' | 'awaitShiftBlock';
+export type PendingActionKind =
+  | 'cancel'
+  | 'awaitTime'
+  | 'awaitShiftBlock'
+  | 'awaitCancelPick';
 
 export type PendingActionDto = {
   kind: PendingActionKind;

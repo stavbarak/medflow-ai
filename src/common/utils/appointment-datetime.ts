@@ -374,6 +374,21 @@ export function parseRelativeCalendarDayFromText(
     }
     return addJerusalemDays(todayStart, delta);
   }
+  const bareWeekdayMatch = t.match(
+    /(?:^|[\s,])ב(ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)(?:[\s,]|$)/u,
+  );
+  if (bareWeekdayMatch) {
+    const target = HEBREW_WEEKDAY[bareWeekdayMatch[1]];
+    if (target === undefined) {
+      return null;
+    }
+    const current = jerusalemWeekdayIndex(now);
+    let delta = target - current;
+    if (delta <= 0) {
+      delta += 7;
+    }
+    return addJerusalemDays(todayStart, delta);
+  }
   return null;
 }
 

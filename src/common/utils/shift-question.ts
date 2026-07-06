@@ -2,6 +2,8 @@ import { ShiftKind } from '@prisma/client';
 import {
   jerusalemDateKey,
   jerusalemTodayStart,
+  listDateMatchesInText,
+  parseAppointmentWhenFromMatch,
   parseRelativeCalendarDayFromText,
 } from './appointment-datetime';
 import { parseShiftKindFromText, shiftKindHebrew } from './shift-kind';
@@ -34,10 +36,22 @@ export function resolveShiftQuestionDay(
       return weekday;
     }
   }
+  const dates = listDateMatchesInText(question);
+  if (dates.length > 0) {
+    const ref = dates[dates.length - 1]!;
+    const when = parseAppointmentWhenFromMatch(
+      ref.day,
+      ref.month,
+      ref.yearRaw,
+      question,
+      now,
+    );
+    return new Date(when.dateTime);
+  }
 
   for (let i = history.length - 1; i >= 0; i--) {
     const turn = history[i];
-    if (turn?.role !== 'user') {
+    if (!turn?.text) {
       continue;
     }
     const t = turn.text;
@@ -53,6 +67,18 @@ export function resolveShiftQuestionDay(
         return weekday;
       }
     }
+    const histDates = listDateMatchesInText(t);
+    if (histDates.length > 0) {
+      const ref = histDates[histDates.length - 1]!;
+      const when = parseAppointmentWhenFromMatch(
+        ref.day,
+        ref.month,
+        ref.yearRaw,
+        t,
+        now,
+      );
+      return new Date(when.dateTime);
+    }
   }
 
   return todayStart;
@@ -67,9 +93,6 @@ export function resolveShiftQuestionBlock(
     return fromQuestion;
   }
   for (let i = history.length - 1; i >= 0; i--) {
-    if (history[i]?.role !== 'user') {
-      continue;
-    }
     const fromHistory = parseShiftKindFromText(history[i]?.text ?? '');
     if (fromHistory) {
       return fromHistory;

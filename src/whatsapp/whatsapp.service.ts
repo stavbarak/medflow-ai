@@ -50,6 +50,10 @@ import { FamilyPersonaService } from '../phone-allowlist/family-persona.service'
 import { formatAppointmentTransportHebrew } from '../common/utils/appointment-transport';
 import { personaNameFromLabel } from '../common/utils/family-persona';
 import { isAffirmation, isDecline } from '../common/utils/affirmation';
+import {
+  parseAwaitCancelPickSummary,
+  resolveCancelPickIndices,
+} from '../common/utils/cancel-pick';
 import { parseContactSave } from '../common/utils/contact-save';
 import { ContactsService } from '../contacts/contacts.service';
 import { containsWakeWord, stripWakeWord } from '../common/utils/wake-word';
@@ -62,6 +66,14 @@ import {
   stripShiftWriteKeyword,
 } from '../common/utils/shift-keyword';
 import { isShiftTopicFollowUp } from '../common/utils/shift-question';
+import {
+  extractShiftVisitorName,
+  isShiftTopicActive,
+  looksLikeShiftAssignment,
+  looksLikeShiftWriteFollowUp,
+  resolveShiftWriteBlock,
+  resolveShiftWriteDay,
+} from '../common/utils/shift-topic';
 import {
   parseShiftKindFromText,
   shiftKindHebrew,
@@ -282,6 +294,9 @@ export class WhatsappService {
         senderWaId,
       );
     }
+    if (pending.kind === 'awaitCancelPick') {
+      return this.handleAwaitCancelPickReply(pending, text, replyOpts);
+    }
     return null;
   }
 
@@ -297,6 +312,19 @@ export class WhatsappService {
     }
     const appointmentId = pending.appointmentId;
     const greeting = this.greeting(replyOpts);
+
+    if (this.looksLikeCancelCommand(text)) {
+      try {
+        const removed = await this.appointments.remove(appointmentId);
+        const when = formatAppointmentWhenHebrew(
+          removed.dateTime,
+          removed.timeKnown,
+        );
+        return `${greeting}ביטלתי תור: ${removed.title} (${when}).`;
+      } catch {
+        return null;
+      }
+    }
 
     if (textHasExplicitTime(text)) {
       let appt: { id: string; title: string; dateTime: Date | string };
@@ -336,6 +364,92 @@ export class WhatsappService {
     } catch {
       return null;
     }
+  }
+
+  private looksLikeCancelCommand(text: string): boolean {
+    const t = text.trim();
+    return /^(?:תבטל|תבטלי|בטל|בטלי|מחק|מחקי|ביטול|לבטל|להסיר|תמחק)/iu.test(
+      t,
+    );
+  }
+
+  private looksLikeBareCancelCommand(text: string): boolean {
+    const t = text.trim();
+    return /^(?:תבטל|תבטלי|בטל|בטלי|מחק|מחקי|ביטול|לבטל|להסיר|תמחק)(?:\s+אותו|\s+את זה)?$/iu.test(
+      t,
+    );
+  }
+
+  private async handleAwaitCancelPickReply(
+    pending: PendingActionDto,
+    text: string,
+    replyOpts: PatientReplyOptions,
+  ): Promise<string | null> {
+    const greeting = this.greeting(replyOpts);
+    const ctx = parseAwaitCancelPickSummary(pending.summary);
+    if (!ctx) {
+      return null;
+    }
+    const pick = resolveCancelPickIndices(text, ctx.appointmentIds.length);
+    if (!pick) {
+      return null;
+    }
+    const ids =
+      pick === 'all'
+        ? ctx.appointmentIds
+        : pick.map((i) => ctx.appointmentIds[i - 1]!).filter(Boolean);
+    if (ids.length === 0) {
+      return null;
+    }
+    const removed: string[] = [];
+    for (const id of ids) {
+      try {
+        const row = await this.appointments.remove(id);
+        const when = formatAppointmentWhenHebrew(row.dateTime, row.timeKnown);
+        removed.push(`${row.title} (${when})`);
+      } catch {
+        // skip missing rows
+      }
+    }
+    if (removed.length === 0) {
+      return `${greeting}לא מצאתי את התורים לביטול (ייתכן שכבר בוטלו).`;
+    }
+    if (removed.length === 1) {
+      return `${greeting}ביטלתי תור: ${removed[0]}.`;
+    }
+    return `${greeting}ביטלתי ${removed.length} תורים:\n${removed.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
+  }
+
+  private async tryShiftWriteFollowUp(
+    text: string,
+    history: ConversationTurnDto[],
+    replyOpts: PatientReplyOptions,
+  ): Promise<string | null> {
+    const greeting = this.greeting(replyOpts);
+    let visitorName = extractShiftVisitorName(text);
+    if (!visitorName) {
+      const parsed = await this.ai.parseShiftAssignment(text, replyOpts);
+      visitorName = parsed.visitorName?.trim() ?? null;
+    }
+    if (!visitorName) {
+      return null;
+    }
+    const day = resolveShiftWriteDay(text, history);
+    const block = resolveShiftWriteBlock(text, history);
+    if (!day || !block) {
+      return null;
+    }
+    const visitor = await this.familyPersonas.findFamilyMemberByName(visitorName);
+    if (!visitor) {
+      return `${greeting}לא מצאתי במשפחה את "${visitorName}".`;
+    }
+    const saved = await this.shifts.upsert({
+      date: this.shifts.calendarDayStart(day).toISOString(),
+      shift: block,
+      visitorFamilyMemberId: visitor.id,
+    });
+    const when = this.shifts.formatDayHeader(day);
+    return `${greeting}עדכנתי — ${shiftKindHebrew(saved.shift)} ${when}: ${saved.visitorName}.`;
   }
 
   private async handleAwaitShiftBlockReply(
@@ -381,21 +495,8 @@ export class WhatsappService {
   private resolveShiftDate(
     parsed: ShiftAssignmentFields,
     text: string,
+    history: ConversationTurnDto[] = [],
   ): Date | null {
-    if (parsed.date) {
-      const relative = parseRelativeCalendarDayFromText(parsed.date);
-      if (relative) {
-        return this.shifts.calendarDayStart(relative);
-      }
-      const isoTry = new Date(parsed.date);
-      if (!Number.isNaN(isoTry.getTime()) && /^\d{4}-\d{2}-\d{2}/.test(parsed.date)) {
-        return this.shifts.calendarDayStart(isoTry);
-      }
-      const fromParsed = parseAppointmentWhenFromText(parsed.date);
-      if (fromParsed) {
-        return this.shifts.calendarDayStart(new Date(fromParsed.dateTime));
-      }
-    }
     const fromText = parseAppointmentWhenFromText(text);
     if (fromText) {
       return this.shifts.calendarDayStart(new Date(fromText.dateTime));
@@ -404,6 +505,22 @@ export class WhatsappService {
     if (relative) {
       return this.shifts.calendarDayStart(relative);
     }
+    const fromHistory = resolveShiftWriteDay(text, history);
+    if (fromHistory) {
+      return this.shifts.calendarDayStart(fromHistory);
+    }
+    if (parsed.date) {
+      const fromParsed = parseAppointmentWhenFromText(parsed.date);
+      if (fromParsed) {
+        return this.shifts.calendarDayStart(new Date(fromParsed.dateTime));
+      }
+      if (/^\d{4}-\d{2}-\d{2}/.test(parsed.date)) {
+        const isoTry = new Date(parsed.date);
+        if (!Number.isNaN(isoTry.getTime())) {
+          return this.shifts.calendarDayStart(isoTry);
+        }
+      }
+    }
     return null;
   }
 
@@ -411,11 +528,12 @@ export class WhatsappService {
     rawText: string,
     replyOpts: PatientReplyOptions,
     senderWaId?: string,
+    history: ConversationTurnDto[] = [],
   ): Promise<string> {
     const greeting = this.greeting(replyOpts);
     const payload = stripShiftWriteKeyword(stripWakeWord(rawText)).trim();
     const parsed = await this.ai.parseShiftAssignment(payload, replyOpts);
-    const date = this.resolveShiftDate(parsed, payload);
+    const date = this.resolveShiftDate(parsed, payload, history);
     const shift =
       parsed.shift ?? parseShiftKindFromText(payload);
 
@@ -544,8 +662,41 @@ export class WhatsappService {
       return await this.shifts.answerShiftQuestionHebrew(shiftPayload, history);
     }
 
-    if (isShiftWriteKeyword(text)) {
-      return await this.handleShiftAssign(text, replyOpts, senderWaId);
+    const shiftThread = isShiftTopicActive(history);
+    const shouldHandleShiftWrite =
+      !/(?:תור|תורים)/u.test(shiftPayload) &&
+      (isShiftWriteKeyword(text) ||
+        looksLikeShiftAssignment(shiftPayload) ||
+        (shiftThread && looksLikeShiftWriteFollowUp(shiftPayload)));
+
+    if (shouldHandleShiftWrite && !looksLikeShiftQuestion(shiftPayload)) {
+      if (shiftThread && looksLikeShiftWriteFollowUp(shiftPayload)) {
+        const followUp = await this.tryShiftWriteFollowUp(
+          shiftPayload,
+          history,
+          replyOpts,
+        );
+        if (followUp) {
+          return followUp;
+        }
+      }
+      return await this.handleShiftAssign(
+        text,
+        replyOpts,
+        senderWaId,
+        history,
+      );
+    }
+
+    if (shiftThread && classifyWakePayload(payload) === 'update') {
+      const followUp = await this.tryShiftWriteFollowUp(
+        shiftPayload,
+        history,
+        replyOpts,
+      );
+      if (followUp) {
+        return followUp;
+      }
     }
 
     // "Save this number" is deterministic (regex) — handle before intent classification.
@@ -562,6 +713,18 @@ export class WhatsappService {
     }
 
     const intent = classifyWakePayload(payload);
+
+    if (
+      intent === 'create' &&
+      (looksLikeShiftAssignment(payload) || shiftThread)
+    ) {
+      return await this.handleShiftAssign(
+        text,
+        replyOpts,
+        senderWaId,
+        history,
+      );
+    }
 
     try {
       // NOTE: every branch must `return await` — otherwise a rejected promise
@@ -580,11 +743,17 @@ export class WhatsappService {
             replyOpts,
             hadWakeWord,
             senderWaId,
+            history,
           );
         case 'create':
           return await this.handleWakeCreate(payload, replyOpts, senderWaId);
         case 'update':
-          return await this.handleWakeUpdate(payload, replyOpts, senderWaId);
+          return await this.handleWakeUpdate(
+            payload,
+            replyOpts,
+            senderWaId,
+            history,
+          );
       }
     } catch (err) {
       this.logger.error(
@@ -677,10 +846,28 @@ export class WhatsappService {
     payload: string,
     replyOpts: PatientReplyOptions,
     senderWaId?: string,
+    history: ConversationTurnDto[] = [],
   ): Promise<string> {
     const greeting = this.greeting(replyOpts);
     if (looksLikeNewAppointment(payload)) {
       return this.handleWakeCreate(payload, replyOpts, senderWaId);
+    }
+
+    if (isShiftTopicActive(history) || looksLikeShiftAssignment(payload)) {
+      const followUp = await this.tryShiftWriteFollowUp(
+        payload,
+        history,
+        replyOpts,
+      );
+      if (followUp) {
+        return followUp;
+      }
+      return await this.handleShiftAssign(
+        `משמרת ${payload}`,
+        replyOpts,
+        senderWaId,
+        history,
+      );
     }
 
     const lookup = await this.resolveAppointmentForUpdate(payload);
@@ -841,8 +1028,36 @@ export class WhatsappService {
     return { status: 'unresolved' as const };
   }
 
-  private async resolveAppointmentForCancel(payload: string) {
+  private async resolveAppointmentForCancel(
+    payload: string,
+    history: ConversationTurnDto[] = [],
+  ) {
     const dates = listDateMatchesInText(payload);
+
+    if (dates.length === 0 && this.looksLikeBareCancelCommand(payload)) {
+      for (let i = history.length - 1; i >= 0; i--) {
+        const histDates = listDateMatchesInText(history[i]?.text ?? '');
+        if (histDates.length > 0) {
+          const ref = histDates[histDates.length - 1]!;
+          const when = parseAppointmentWhenFromMatch(
+            ref.day,
+            ref.month,
+            ref.yearRaw,
+            history[i]!.text,
+          );
+          const onDay = await this.appointments.findOnCalendarDay(
+            new Date(when.dateTime),
+          );
+          if (onDay.length > 0) {
+            return resolveAppointmentCandidates(
+              payload,
+              onDay.map((r) => this.toMatchRow(r)),
+            );
+          }
+        }
+      }
+      return { status: 'unresolved' as const };
+    }
 
     if (dates.length >= 1) {
       const ref = dates.length >= 2 ? dates[0] : dates[dates.length - 1];
@@ -877,10 +1092,19 @@ export class WhatsappService {
     replyOpts: PatientReplyOptions,
     hadWakeWord: boolean,
     senderWaId: string,
+    history: ConversationTurnDto[] = [],
   ): Promise<string> {
     const greeting = this.greeting(replyOpts);
-    const lookup = await this.resolveAppointmentForCancel(payload);
+    const lookup = await this.resolveAppointmentForCancel(payload, history);
     if (lookup.status === 'ambiguous') {
+      if (senderWaId) {
+        await this.conversation.setPendingAction(senderWaId, {
+          kind: 'awaitCancelPick',
+          summary: JSON.stringify({
+            appointmentIds: lookup.appointments.map((a) => a.id),
+          }),
+        });
+      }
       return formatAmbiguousCancelPromptHebrew(lookup.appointments);
     }
     if (lookup.status === 'unresolved') {
