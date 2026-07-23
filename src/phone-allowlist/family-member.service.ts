@@ -5,7 +5,7 @@ import {
   parseAllowedPhoneNumbersEnv,
   phoneNumbersFromRoster,
 } from '../common/utils/family-roster-env';
-import { normalizeIsraeliPhone } from '../common/utils/phone';
+import { normalizeIsraeliPhone, isDeliverableWhatsAppPhone } from '../common/utils/phone';
 import { PHONE_NOT_ON_ALLOWLIST_HE } from './phone-allowlist.messages';
 
 @Injectable()
@@ -94,10 +94,11 @@ export class FamilyMemberService {
     const seen = new Set<string>();
     const out: string[] = [];
     for (const p of [...this.getEnvPhones(), ...rows.map((r) => r.phoneNumber)]) {
-      if (!seen.has(p)) {
-        seen.add(p);
-        out.push(p);
+      if (!isDeliverableWhatsAppPhone(p) || seen.has(p)) {
+        continue;
       }
+      seen.add(p);
+      out.push(p);
     }
     return out;
   }

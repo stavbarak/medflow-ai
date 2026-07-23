@@ -12,3 +12,13 @@ export function normalizeIsraeliPhone(input: string): string {
   }
   return digits;
 }
+
+/** True for real E.164-style numbers Meta can message — not guest-* placeholders. */
+export function isDeliverableWhatsAppPhone(phone: string): boolean {
+  const trimmed = phone.trim();
+  if (!trimmed || trimmed.startsWith('guest-')) {
+    return false;
+  }
+  const digits = trimmed.replace(/\D/g, '');
+  return digits.length >= 10 && digits.length <= 15;
+}
