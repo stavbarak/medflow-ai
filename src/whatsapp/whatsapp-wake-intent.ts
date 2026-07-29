@@ -1,4 +1,10 @@
 import { stripWakeWord } from '../common/utils/wake-word';
+import {
+  looksLikeAnyNewAppointment,
+  looksLikeBulkAppointmentCreate,
+  looksLikeImplicitNewAppointment,
+  looksLikeUpdateMistakeComplaint,
+} from '../common/utils/bulk-appointment';
 import { textHasExplicitTime } from '../common/utils/appointment-datetime';
 
 export type WakeIntent = 'list' | 'question' | 'create' | 'cancel' | 'update';
@@ -9,11 +15,21 @@ const CANCEL_RE =
   /(תבטל|תבטלי|בטל|בטלי|מחק|מחקי|ביטול|לבטל|להסיר|הסר|cancel)/iu;
 
 const UPDATE_RE =
-  /(התבלבל|תתקן|תתקני|תשנה|תשני|תעדכן|עדכן|תקן|תקני|תיקון|לתקן|לשנות|לעדכן|שנה את|שני את)/iu;
+  /(התבלבל|תתקן|תתקני|תשנה|תשני|תעדכן|עדכן|תקן|תקני|תיקון|לתקן|לשנות|לעדכן|שנה את|שני את|תחזיר|תחזירי|החזר)/iu;
+
+function matchesUpdateIntent(payload: string): boolean {
+  if (looksLikeUpdateMistakeComplaint(payload)) {
+    return false;
+  }
+  if (looksLikeAnyNewAppointment(payload)) {
+    return false;
+  }
+  return UPDATE_RE.test(payload);
+}
 
 /** Booking a new appointment (not editing an existing one). */
 export const NEW_APPOINTMENT_RE =
-  /(?:יש\s+(?:ל(?:אבא|אמא|מטופל)\s+)?תור|(?:תוסיף|תוסיפי|הוסף|הוסיפי|נוסף)\s+תור|תור\s+חדש|לקבוע|לתאם|נקבע(?:\s+תור)?)/iu;
+  /(?:יש\s+(?:ל(?:אבא|אמא|מטופל)\s+)?תור|(?:תוסיף|תוסיפי|הוסף|הוסיפי|נוסף)\s+(?:את\s+)?(?:כל\s+)?(?:ה)?(?:תור|תורים)|תור\s+חדש|לקבוע|לתאם|נקבע(?:\s+תור)?)/iu;
 
 const DATE_HINT_RE = /\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?/u;
 
@@ -38,14 +54,14 @@ const NOTES_UPDATE_RE =
   /(הערה|הערות|תוסיף להערות|תוסיפי להערות|להוסיף להערות|שימו לב|לזכור|להביא|צריך להביא)/iu;
 
 export function looksLikeAddingToExisting(payload: string): boolean {
-  if (looksLikeNewAppointment(payload)) {
+  if (looksLikeAnyNewAppointment(payload)) {
     return false;
   }
   return looksLikeNotesUpdate(payload) || ADD_TO_EXISTING_RE.test(payload);
 }
 
 export function looksLikeNewAppointment(payload: string): boolean {
-  return NEW_APPOINTMENT_RE.test(payload);
+  return looksLikeAnyNewAppointment(payload);
 }
 
 /** User is adding or changing prep notes. */
@@ -65,19 +81,19 @@ export function looksLikeScheduleOnlyUpdate(payload: string): boolean {
     looksLikeAppointmentUpdate(payload) &&
     (textHasExplicitTime(payload) ||
       DATE_HINT_RE.test(payload) ||
-      UPDATE_RE.test(payload))
+      matchesUpdateIntent(payload))
   );
 }
 
 /** Follow-up edits to an appointment that is already in the system. */
 export function looksLikeAppointmentUpdate(payload: string): boolean {
-  if (looksLikeNewAppointment(payload)) {
+  if (looksLikeAnyNewAppointment(payload)) {
     return false;
   }
-  if (UPDATE_RE.test(payload)) {
+  if (matchesUpdateIntent(payload)) {
     return true;
   }
-  if (ADD_TO_EXISTING_RE.test(payload)) {
+  if (ADD_TO_EXISTING_RE.test(payload) && !looksLikeImplicitNewAppointment(payload)) {
     return true;
   }
   if (DATE_HINT_RE.test(payload) && /(?:תור|התור)\s+של/iu.test(payload)) {
@@ -110,6 +126,9 @@ export function classifyWakePayload(payload: string): WakeIntent {
   }
   if (looksLikeNewAppointment(payload)) {
     return 'create';
+  }
+  if (/^(?:תחזיר|תחזירי|החזר)(?:\s+אחורה)?\s*[.!?]*$/iu.test(payload.trim())) {
+    return 'question';
   }
   if (looksLikeAppointmentUpdate(payload)) {
     return 'update';

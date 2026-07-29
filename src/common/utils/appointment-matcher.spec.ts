@@ -36,6 +36,20 @@ describe('pickAppointmentForUpdate', () => {
     expect(chosen?.id).toBe('a');
   });
 
+  it('does not pick sole same-day row for a different new visit', () => {
+    const jul30 = jerusalemLocalToUtc(2026, 7, 30, 11, 30);
+    const result = resolveUpdateTarget('תוסיף אקו לב ב-30.7 ב-9:30', [
+      {
+        ...base,
+        id: 'cardio',
+        title: 'ביקורת קרדיו אונקולogia',
+        location: 'איכילוב',
+        dateTime: jul30,
+      },
+    ]);
+    expect(result.status).toBe('unresolved');
+  });
+
   it('asks to disambiguate when several appointments share a day', () => {
     const day = new Date('2026-05-25T09:00:00Z');
     const result = resolveUpdateTarget('תשנה את התור של ה-25.5 לשעה 11:00', [

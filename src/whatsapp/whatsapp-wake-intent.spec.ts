@@ -7,6 +7,10 @@ import {
   looksLikeScheduleOnlyUpdate,
 } from './whatsapp-wake-intent';
 
+const BULK_RADIATION = `תוסיף את כל התורים האלה להקרנות:
+חמישי 30.7 שעה 11
+יום ראשון 2.8 שעה 1245`;
+
 describe('classifyWakePayload', () => {
   it('detects update intent before create', () => {
     expect(
@@ -20,6 +24,23 @@ describe('classifyWakePayload', () => {
         'לאבא יש תור במרפאה הפליאטיבית באיכילוב ביום שני ה-25.5',
       ),
     ).toBe('create');
+  });
+
+  it('detects bulk "תוסיף את כל התורים" as create not update', () => {
+    expect(classifyWakePayload(BULK_RADIATION)).toBe('create');
+    expect(looksLikeAppointmentUpdate(BULK_RADIATION)).toBe(false);
+  });
+
+  it('detects implicit add as create not update', () => {
+    const msg = 'תוסיף אקו לב ב-30.7 ב-9:30 באיכילוב';
+    expect(classifyWakePayload(msg)).toBe('create');
+    expect(looksLikeAppointmentUpdate(msg)).toBe(false);
+  });
+
+  it('routes mistaken-update complaint to question', () => {
+    expect(
+      classifyWakePayload('לא ביקשתי לעדכן את הביקורת קרדיו'),
+    ).toBe('question');
   });
 
   it('detects create for "תוסיף תור" (not update)', () => {

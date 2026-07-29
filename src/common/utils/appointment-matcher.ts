@@ -7,6 +7,7 @@ import {
   extractSubjectHintsForMatch,
   isPlaceholderTitle,
 } from './wake-appointment-fields';
+import { looksLikeImplicitNewAppointment } from './bulk-appointment';
 
 export type AppointmentMatchRow = {
   id: string;
@@ -162,7 +163,16 @@ export function resolveUpdateTarget(
     return { status: 'unresolved' };
   }
   if (candidates.length === 1) {
-    return { status: 'resolved', appointment: candidates[0] };
+    const only = candidates[0]!;
+    if (looksLikeImplicitNewAppointment(payload)) {
+      return { status: 'unresolved' };
+    }
+    const hints = extractSubjectHintsForMatch(payload);
+    const score = scoreAppointmentMatch(payload, only);
+    if (hints.length > 0 && score === 0) {
+      return { status: 'unresolved' };
+    }
+    return { status: 'resolved', appointment: only };
   }
 
   const ranked = candidates

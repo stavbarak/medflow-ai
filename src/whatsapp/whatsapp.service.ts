@@ -33,6 +33,14 @@ import {
 import { buildSchedulePatch } from '../common/utils/appointment-update-patch';
 import { inferWakeAppointmentFields } from '../common/utils/wake-appointment-fields';
 import {
+  inferBulkAppointmentTitle,
+  inferImplicitAddTitle,
+  looksLikeBulkAppointmentCreate,
+  looksLikeImplicitNewAppointment,
+  looksLikeUpdateMistakeComplaint,
+  parseBulkAppointmentSlotsFromText,
+} from '../common/utils/bulk-appointment';
+import {
   classifyWakePayload,
   looksLikeNewAppointment,
 } from './whatsapp-wake-intent';
@@ -714,6 +722,10 @@ export class WhatsappService {
 
     const intent = classifyWakePayload(payload);
 
+    if (looksLikeUpdateMistakeComplaint(payload)) {
+      return await this.query.answerWakeWord(text, replyOpts, history);
+    }
+
     if (
       intent === 'create' &&
       (looksLikeShiftAssignment(payload) || shiftThread)
@@ -784,6 +796,70 @@ export class WhatsappService {
     replyOpts: PatientReplyOptions,
     senderWaId?: string,
   ): Promise<string> {
+    if (looksLikeBulkAppointmentCreate(payload)) {
+      return this.handleWakeBulkCreate(payload, replyOpts, senderWaId);
+    }
+    return this.handleWakeCreateSingle(payload, replyOpts, senderWaId);
+  }
+
+  private async handleWakeBulkCreate(
+    payload: string,
+    replyOpts: PatientReplyOptions,
+    _senderWaId?: string,
+  ): Promise<string> {
+    const greeting = this.greeting(replyOpts);
+    const slots = parseBulkAppointmentSlotsFromText(payload);
+    if (slots.length < 2) {
+      return this.handleWakeCreateSingle(payload, replyOpts, _senderWaId);
+    }
+
+    const inferred = inferWakeAppointmentFields(payload);
+    const title = inferBulkAppointmentTitle(payload) || inferred.title || 'תור';
+    const location = inferred.location || 'ייקבע';
+
+    const extracted = await this.ai.extractAppointmentFromText(payload, replyOpts);
+    const resolvedTitle =
+      inferBulkAppointmentTitle(payload) ||
+      (extracted.title?.trim() && extracted.title.trim() !== 'תור'
+        ? extracted.title.trim()
+        : title);
+    const resolvedLocation = extracted.location?.trim() || location;
+
+    const resolvedTransport =
+      await this.familyPersonas.resolveTransportFromExtraction({
+        transportDriver: extracted.transportDriver,
+        transportNotes: extracted.transportNotes,
+        legacyTransport: extracted.transport,
+      });
+
+    const lines: string[] = [];
+    for (const slot of slots) {
+      await this.appointments.create({
+        title: resolvedTitle,
+        dateTime: slot.dateTime,
+        timeKnown: slot.hasTime,
+        location: resolvedLocation,
+        notes: extracted.notes?.trim() ?? '',
+        transportUserId: resolvedTransport.transportUserId ?? undefined,
+        transportNotes: resolvedTransport.transportNotes,
+      });
+      lines.push(formatAppointmentWhenHebrew(slot.dateTime, slot.hasTime));
+    }
+
+    const prefix = replyOpts.addressSecondPerson
+      ? `הוספתי לך ${lines.length} תורים`
+      : `הוספתי ${lines.length} תורים`;
+    const list = lines
+      .map((when, i) => `${i + 1}. ${resolvedTitle} — ${when}`)
+      .join('\n');
+    return `${greeting}${prefix} (${resolvedTitle}):\n${list}`;
+  }
+
+  private async handleWakeCreateSingle(
+    payload: string,
+    replyOpts: PatientReplyOptions,
+    senderWaId?: string,
+  ): Promise<string> {
     const greeting = this.greeting(replyOpts);
     const extracted = await this.ai.extractAppointmentFromText(
       payload,
@@ -797,6 +873,7 @@ export class WhatsappService {
 
     const inferred = inferWakeAppointmentFields(payload);
     const title =
+      inferImplicitAddTitle(payload) ||
       extracted.title?.trim() ||
       inferred.title ||
       'תור';
@@ -849,7 +926,7 @@ export class WhatsappService {
     history: ConversationTurnDto[] = [],
   ): Promise<string> {
     const greeting = this.greeting(replyOpts);
-    if (looksLikeNewAppointment(payload)) {
+    if (looksLikeNewAppointment(payload) || looksLikeImplicitNewAppointment(payload)) {
       return this.handleWakeCreate(payload, replyOpts, senderWaId);
     }
 
@@ -875,7 +952,11 @@ export class WhatsappService {
       return formatAmbiguousUpdatePromptHebrew(lookup.appointments);
     }
     if (lookup.status === 'unresolved') {
-      if (looksLikeNewAppointment(payload) || parseAppointmentWhenFromText(payload)) {
+      if (
+        looksLikeNewAppointment(payload) ||
+        looksLikeImplicitNewAppointment(payload) ||
+        parseAppointmentWhenFromText(payload)
+      ) {
         return this.handleWakeCreate(payload, replyOpts, senderWaId);
       }
       return `${greeting}לא מצאתי תור לעדכון. אפשר לציין תאריך (למשל 25.5) או שם מרפאה.`;
