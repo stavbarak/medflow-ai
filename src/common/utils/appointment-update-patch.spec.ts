@@ -22,4 +22,31 @@ describe('buildSchedulePatch', () => {
     expect(patch.dateTime).toBeDefined();
     expect(timeMentionedInMessage).toBe(true);
   });
+
+  it('reschedules to a new day when two dates are given', () => {
+    const keytruda = {
+      dateTime: new Date('2026-08-20T09:30:00.000Z'),
+    };
+    const { patch, timeMentionedInMessage } = buildSchedulePatch(
+      'תשנה את התור של קיטרודה מ-20.8 ל-23.8 בשעה 12:30',
+      keytruda,
+    );
+    expect(patch.dateTime).toBeDefined();
+    expect(timeMentionedInMessage).toBe(true);
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Jerusalem',
+      day: 'numeric',
+      month: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      hour12: false,
+    }).formatToParts(new Date(patch.dateTime!));
+    const map = Object.fromEntries(
+      parts.filter((p) => p.type !== 'literal').map((p) => [p.type, p.value]),
+    );
+    expect(map.day).toBe('23');
+    expect(parseInt(map.month!, 10)).toBe(8);
+    expect(map.hour).toBe('12');
+    expect(map.minute).toBe('30');
+  });
 });

@@ -33,6 +33,11 @@ import {
 import { buildSchedulePatch } from '../common/utils/appointment-update-patch';
 import { inferWakeAppointmentFields } from '../common/utils/wake-appointment-fields';
 import {
+  appointmentHintFromHistory,
+  enrichPayloadFromHistory,
+  isAppointmentEditFollowUp,
+} from '../common/utils/appointment-conversation-context';
+import {
   inferBulkAppointmentTitle,
   inferImplicitAddTitle,
   looksLikeBulkAppointmentCreate,
@@ -44,7 +49,6 @@ import {
   classifyWakePayload,
   looksLikeNewAppointment,
 } from './whatsapp-wake-intent';
-
 import {
   extractGroupWebhookEvents,
   formatGroupWebhookEvent,
@@ -738,6 +742,18 @@ export class WhatsappService {
       );
     }
 
+    if (
+      intent === 'create' &&
+      isAppointmentEditFollowUp(payload, history)
+    ) {
+      return await this.handleWakeUpdate(
+        payload,
+        replyOpts,
+        senderWaId,
+        history,
+      );
+    }
+
     try {
       // NOTE: every branch must `return await` — otherwise a rejected promise
       // escapes this try/catch and is silently dropped by the webhook handler.
@@ -947,11 +963,15 @@ export class WhatsappService {
       );
     }
 
-    const lookup = await this.resolveAppointmentForUpdate(payload);
+    const enriched = enrichPayloadFromHistory(payload, history);
+    const lookup = await this.resolveAppointmentForUpdate(enriched, history);
     if (lookup.status === 'ambiguous') {
       return formatAmbiguousUpdatePromptHebrew(lookup.appointments);
     }
     if (lookup.status === 'unresolved') {
+      if (isAppointmentEditFollowUp(payload, history)) {
+        return `${greeting}לא מצאתי תור לעדכון. אפשר לציין תאריך (למשל 25.5) או שם מרפאה.`;
+      }
       if (
         looksLikeNewAppointment(payload) ||
         looksLikeImplicitNewAppointment(payload) ||
@@ -965,7 +985,7 @@ export class WhatsappService {
     const row = await this.appointments.findOne(target.id);
 
     const { patch: schedulePatch, timeMentionedInMessage } =
-      buildSchedulePatch(payload, target);
+      buildSchedulePatch(enriched, target);
 
     const parsed = await this.ai.parseAppointmentUpdate(
       {
@@ -1074,7 +1094,12 @@ export class WhatsappService {
     };
   }
 
-  private async resolveAppointmentForUpdate(payload: string) {
+  private async resolveAppointmentForUpdate(
+    payload: string,
+    history: ConversationTurnDto[] = [],
+  ) {
+    const hint = appointmentHintFromHistory(history);
+    const searchPayload = hint ? `${hint} ${payload}` : payload;
     const dates = listDateMatchesInText(payload);
 
     if (dates.length >= 1) {
@@ -1090,16 +1115,15 @@ export class WhatsappService {
       );
       if (onDay.length > 0) {
         return resolveUpdateTarget(
-          payload,
+          searchPayload,
           onDay.map((r) => this.toMatchRow(r)),
         );
       }
-      return { status: 'unresolved' as const };
     }
 
     const all = await this.appointments.findAll();
     const matched = pickAppointmentForUpdate(
-      payload,
+      searchPayload,
       all.map((r) => this.toMatchRow(r)),
     );
     if (matched) {

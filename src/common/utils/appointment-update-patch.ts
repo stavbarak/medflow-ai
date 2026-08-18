@@ -1,7 +1,4 @@
-import {
-  applyTimeToAppointmentDay,
-  textHasExplicitTime,
-} from './appointment-datetime';
+import { parseScheduleChangeFromText } from './appointment-schedule';
 
 export type AdditiveUpdatePatch = {
   title?: string;
@@ -22,28 +19,21 @@ type AppointmentRow = {
   dateTime: Date;
 };
 
-/**
- * Patch schedule ONLY when the user explicitly gave a time in this message.
- * Never touch dateTime when they only mention a date or visit details.
- */
+/** Apply explicit date/time changes from the user's message. */
 export function buildSchedulePatch(
   payload: string,
   target: AppointmentRow,
 ): BuiltAdditiveUpdate {
   const patch: AdditiveUpdatePatch = {};
-  if (!textHasExplicitTime(payload)) {
+  const change = parseScheduleChangeFromText(payload, new Date(target.dateTime));
+  if (!change) {
     return { patch, timeMentionedInMessage: false };
   }
 
-  const timeOnly = applyTimeToAppointmentDay(
-    new Date(target.dateTime),
-    payload,
-  );
-  if (timeOnly) {
-    patch.dateTime = timeOnly.dateTime;
-    patch.timeKnown = true;
-    return { patch, timeMentionedInMessage: true };
-  }
-
-  return { patch, timeMentionedInMessage: false };
+  patch.dateTime = change.dateTime;
+  patch.timeKnown = change.hasTime;
+  return {
+    patch,
+    timeMentionedInMessage: change.hasTime,
+  };
 }

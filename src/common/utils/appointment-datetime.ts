@@ -90,7 +90,7 @@ function expandYear(yearRaw: string): number {
   return y;
 }
 
-function resolveYear(
+export function resolveYear(
   day: number,
   month: number,
   yearRaw: string | undefined,
@@ -173,6 +173,10 @@ export function extractTimeFromText(
     const global = new RegExp(re.source, flags);
     let m: RegExpExecArray | null;
     while ((m = global.exec(text)) !== null) {
+      const after = text.slice(m.index + m[0].length, m.index + m[0].length + 1);
+      if (/[./-]/.test(after)) {
+        continue;
+      }
       const before = text.slice(Math.max(0, m.index - 3), m.index);
       if (re.source.includes(':') && /\d[./-]\d$/.test(before)) {
         continue;
